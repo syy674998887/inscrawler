@@ -99,7 +99,7 @@ class TaskQueueQtTests(unittest.TestCase):
         target.update_clear_queue_button_state.assert_not_called()
         target._restore_queue_scroll_position.assert_not_called()
 
-    def test_row_delete_saves_unfinished_rows_and_keeps_run_counts(self):
+    def test_row_delete_saves_only_unfinished_rows(self):
         history = task_entry("H", "completed")
         patrol = task_entry("P", kind="auto_patrol")
         counted = task_entry("A")
@@ -108,11 +108,6 @@ class TaskQueueQtTests(unittest.TestCase):
         target = SimpleNamespace(
             queue_items=[history, patrol, counted, kept_history, later],
             queue_list=Mock(),
-            # This run counted A and B only (see _count_batch_tasks), and one
-            # earlier task of the run has completed.
-            queue_running=True,
-            queue_started=2,
-            queue_completed=1,
             current_queue_index=None,
             _refresh_queue_dividers=Mock(),
             _refresh_queue_item_styles=Mock(),
@@ -123,18 +118,13 @@ class TaskQueueQtTests(unittest.TestCase):
             save_tasks=Mock(),
         )
         controller = ui_controllers_queue_view.QueueViewController
-        target._adjust_queue_counts_after_removal = MethodType(
-            controller._adjust_queue_counts_after_removal, target
-        )
 
         with patch.object(ui_console, "print"):
             controller._remove_queue_entry_at(target, 0)
             controller._remove_queue_entry_at(target, 0)
-            self.assertEqual((target.queue_started, target.queue_completed), (2, 1))
             controller._remove_queue_entry_at(target, 0)
 
         self.assertEqual(target.queue_items, [kept_history, later])
-        self.assertEqual((target.queue_started, target.queue_completed), (1, 1))
         self.assertEqual(target._refresh_queue_dividers.call_count, 3)
         target._refresh_queue_item_styles.assert_not_called()
         target.save_tasks.assert_not_called()
@@ -909,7 +899,6 @@ class TaskQueueQtTests(unittest.TestCase):
             _thread_pipeline_stop_requested=True,
             _download_stop_reason="stale",
             _queue_handoff_target_id="stale-task",
-            queue_started=2,
             queue_completed=1,
             current_queue_index=1,
             _log_dialog=log_dialog,
@@ -945,7 +934,6 @@ class TaskQueueQtTests(unittest.TestCase):
         self.assertFalse(target._thread_pipeline_stop_requested)
         self.assertIsNone(target._download_stop_reason)
         self.assertIsNone(target._queue_handoff_target_id)
-        self.assertEqual(target.queue_started, 0)
         self.assertEqual(target.queue_completed, 0)
         self.assertIsNone(target.current_queue_index)
         log.assert_called_once_with("Task queue cleared (2 items)")
@@ -1005,25 +993,6 @@ class QueueEligibilityTests(unittest.TestCase):
         completed_patrol = task_entry("ffffffffffff", "completed", kind="auto_patrol")
         self.assertFalse(target._queue_entry_can_reorder(completed_patrol))
         self.assertTrue(target._queue_entry_can_show_delete(completed_patrol))
-
-    def test_batch_count_includes_stopped_downloads(self):
-        entries = [
-            task_entry("A", "running"),
-            task_entry("B", "pending"),
-            task_entry("C", "stopped"),
-            task_entry("D", "completed"),
-            task_entry("E", "pending", kind="auto_patrol"),
-        ]
-        target = SimpleNamespace(
-            queue_items=entries,
-        )
-
-        self.assertEqual(
-            ui_controllers_execution.QueueExecutionController._count_batch_tasks(
-                target
-            ),
-            3,
-        )
 
     def test_finalize_restores_only_deferred_tasks(self):
         deferred = task_entry("D", "deferred")

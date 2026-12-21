@@ -326,13 +326,6 @@ class AlignedComboBox(ui_qt.QComboBox):
         finally:
             self._popup_hiding = False
 
-    def _select_popup_index(self, index):
-        if not index.isValid():
-            return
-        if index.row() != self.currentIndex():
-            self.setCurrentIndex(index.row())
-        self.hidePopup()
-
     def _select_popup_item(self, item):
         if item is None:
             return

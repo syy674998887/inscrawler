@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import uuid
 
 import inscrawler.diagnostics.console as diagnostics_console
 import inscrawler.downloads.checkpoints as downloads_checkpoints
@@ -23,16 +22,6 @@ import inscrawler.ui.workers as ui_workers
 
 class QueueExecutionController:
     """Qt view concern composed explicitly by the main window."""
-
-    def _count_batch_tasks(self):
-        """统计当前这一轮队列应处理的任务总数"""
-        runnable_statuses = ("pending", "running", "stopped")
-        return sum(
-            1
-            for entry in self.queue_items
-            if not tasks_schema._is_auto_patrol_task(entry.get("task"))
-            and entry["status"] in runnable_statuses
-        )
 
     def _shutdown_download_thread(self):
         """拆掉已结束的 DownloadThread：解绑回调、断开信号并等待退出。
@@ -166,6 +155,8 @@ class QueueExecutionController:
             self._start_patrol_thread()
             self._refresh_thread_pipeline()
             return True
+        # A following patrol installs its own notification settings.
+        self._last_download_task = task
         self.current_queue_index = index
         console_task_id = (
             ui_controllers_logs.TaskLogController._begin_task_console_capture(
@@ -199,9 +190,6 @@ class QueueExecutionController:
             self.queue_paused = False
             downloads_control.resume_downloads()
             self.queue_running = True
-            self.queue_started = self._count_batch_tasks()
-            self.queue_completed = 0
-            self._risk_run_id = uuid.uuid4().hex[:8]
 
         if remaining_scope <= 0:
             try:
@@ -438,6 +426,7 @@ class QueueExecutionController:
 
     def _finalize_queue_run(self):
         """队列全部结束后：保留 completed，仅将 deferred 恢复为下次可运行的 pending。"""
+        self._last_download_task = None
         self._thread_pipeline_stop_requested = False
         self._restore_deferred_tasks()
 
@@ -582,26 +571,7 @@ class QueueExecutionController:
                 self.start_task_by_index(next_index, apply_user_switch_delay=True)
                 return
 
-            self.queue_running = False
-            self.queue_paused = False
-            downloads_control.resume_downloads()
-            self.current_queue_index = None
-            ui_console._gui_log_callback = None
-            self._finalize_queue_run()
-            self.update_download_button_state()
-            self.update_api_status("idle")
-            if self.queue_started > 0:
-                notifications_service.notify(
-                    self.tr(
-                        "notify_queue_complete",
-                        completed=self.queue_completed,
-                        started=self.queue_started,
-                    ),
-                    background=True,
-                )
-            shutdown_hook = getattr(self, "_maybe_request_shutdown_after_queue", None)
-            if callable(shutdown_hook):
-                shutdown_hook()
+            self._finish_download_queue()
             return
 
         if handoff_requested and not (auth_required or blocking_failure):
@@ -673,28 +643,50 @@ class QueueExecutionController:
             self.start_task_by_index(next_index, apply_user_switch_delay=True)
             return
 
-        # 没有更多可运行任务，结束本轮。
+        self._finish_download_queue()
+
+    def _finish_download_queue(self):
         self.queue_running = False
         self.queue_paused = False
         downloads_control.resume_downloads()
         self.current_queue_index = None
         ui_console._gui_log_callback = None
-        deferred_count = sum(1 for e in self.queue_items if e["status"] == "deferred")
+        self._notify_download_summary()
         self._finalize_queue_run()
         self.update_download_button_state()
         self.update_api_status("idle")
-        notifications_service.notify(
-            self.tr(
-                "notify_queue_complete_with_deferred",
-                completed=self.queue_completed,
-                started=self.queue_started,
-                deferred=deferred_count,
-            ),
-            background=True,
-        )
         shutdown_hook = getattr(self, "_maybe_request_shutdown_after_queue", None)
         if callable(shutdown_hook):
             shutdown_hook()
+
+    def _notify_download_summary(self):
+        """Count ordinary downloads before finalization restores deferred rows."""
+        if self._last_download_task is None:
+            return
+        deferred = sum(
+            1
+            for entry in self.queue_items
+            if entry["status"] == "deferred"
+            and not tasks_schema._is_auto_patrol_task(entry["task"])
+        )
+        total = self.queue_completed + deferred
+        if not total:
+            return
+        key = (
+            "notify_queue_complete_with_deferred"
+            if deferred
+            else "notify_queue_complete"
+        )
+        notifications_service.notify(
+            self.tr(
+                key,
+                completed=self.queue_completed,
+                started=total,
+                deferred=deferred,
+            ),
+            background=True,
+            task=self._last_download_task,
+        )
 
     def _refresh_log_dialog_status(self, entry):
         """更新已打开的日志窗口的状态标签"""

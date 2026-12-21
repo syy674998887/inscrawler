@@ -1375,7 +1375,7 @@ class AtomicScopeDownloadTests(unittest.TestCase):
             )
             stop_error = None
             try:
-                result = runner("alice", 1, scope_unit="full")
+                result = runner("alice")
             except downloads_models.DownloadStopRequested as exc:
                 result = None
                 stop_error = exc
@@ -1421,83 +1421,116 @@ class AtomicScopeDownloadTests(unittest.TestCase):
                 run.item_completed.assert_called_once()
                 run.scope_completed.assert_not_called()
 
-    def test_full_scope_media_cap_completes_and_keeps_actual_scope_progress(self):
-        for media_type in ("stories", "highlights"):
-            with self.subTest(media_type=media_type):
-                items = [
-                    simple_story_item(f"{media_type}-{index}") for index in range(2)
-                ]
-                if media_type == "stories":
-                    source = FakeStory(items)
+    def test_empty_full_scope_reports_completion_only_for_ordinary_downloads(self):
+        for run in (
+            downloads_stories.download_stories,
+            downloads_highlights.download_highlights,
+        ):
+            for patrol in (False, True):
+                with (
+                    self.subTest(run=run.__name__, patrol=patrol),
+                    tempfile.TemporaryDirectory() as folder,
+                    ExitStack() as stack,
+                ):
                     loader = SimpleNamespace(
-                        context=SimpleNamespace(),
-                        get_stories=Mock(return_value=[source]),
+                        get_stories=Mock(return_value=[]),
+                        get_highlights=Mock(return_value=[]),
                     )
-                    runner = downloads_stories.download_stories
-                else:
-                    source = SimpleNamespace(
-                        title="Saved",
-                        unique_id=303,
-                        get_items=Mock(return_value=iter(items)),
+                    self._patch_common(
+                        stack, loader, SimpleNamespace(userid=202), folder
                     )
-                    loader = SimpleNamespace(
-                        context=SimpleNamespace(),
-                        get_highlights=Mock(return_value=[source]),
-                    )
-                    runner = downloads_highlights.download_highlights
-                profile = SimpleNamespace(userid=202)
-
-                with tempfile.TemporaryDirectory() as save_folder, ExitStack() as stack:
-                    self._patch_common(stack, loader, profile, save_folder)
-                    stack.enter_context(
-                        patch.object(
-                            downloads_files,
-                            "generate_filenames_storyitem",
-                            side_effect=lambda item, folder: [
-                                os.path.join(folder, item.shortcode + ".jpg")
-                            ],
-                        )
-                    )
-                    stack.enter_context(
-                        patch.object(
-                            downloads_files,
-                            "is_already_downloaded",
-                            return_value=False,
-                        )
-                    )
-
-                    def consume_one_request(*_args, **kwargs):
-                        kwargs["request_budget"].consume()
-                        return True
-
-                    helper = stack.enter_context(
-                        patch.object(
-                            downloads_transfer,
-                            "download_storyitem_to_paths",
-                            side_effect=consume_one_request,
-                        )
-                    )
-                    scope_completed = stack.enter_context(
+                    completed = stack.enter_context(
                         patch.object(downloads_events, "_emit_scope_completed")
                     )
-
-                    result = runner(
-                        "alice",
-                        1,
-                        scope_unit="full",
-                        media_request_cap=1,
+                    result = run("alice", patrol_mode=patrol)
+                    self.assertEqual(
+                        result["status"], downloads_models.status_code.SUCCESS
                     )
+                    if patrol:
+                        completed.assert_not_called()
+                        self.assertTrue(result["no_updates_confirmed"])
+                        self.assertNotIn("media_request_count", result)
+                    else:
+                        completed.assert_called_once()
+                        self.assertEqual(completed.call_args.args[0]["item_count"], 0)
+                        self.assertEqual(result["scope_completed_count"], 1)
+                        self.assertEqual(result["media_request_count"], 0)
+
+    def test_full_scope_stops_immediately_at_file_cap(self):
+        for kind, more in (
+            ("stories", None),
+            ("stories", "item"),
+            ("highlights", None),
+            ("highlights", "item"),
+            ("highlights", "collection"),
+        ):
+            with (
+                self.subTest(kind=kind, more=more),
+                tempfile.TemporaryDirectory() as folder,
+                ExitStack() as stack,
+            ):
+                items = [simple_story_item("first")]
+                if more == "item":
+                    items.append(simple_story_item("next"))
+                loader = SimpleNamespace(context=SimpleNamespace())
+                if kind == "stories":
+                    loader.get_stories = Mock(return_value=[FakeStory(items)])
+                    runner = downloads_stories.download_stories
+                else:
+                    first = SimpleNamespace(
+                        title="first", unique_id=1, get_items=Mock(return_value=items)
+                    )
+                    second = SimpleNamespace(
+                        title="second",
+                        unique_id=2,
+                        get_items=Mock(side_effect=AssertionError("extra fetch")),
+                    )
+                    loader.get_highlights = Mock(
+                        return_value=[first, second]
+                        if more == "collection"
+                        else [first]
+                    )
+                    runner = downloads_highlights.download_highlights
+
+                delay = self._patch_common(
+                    stack, loader, SimpleNamespace(userid=202), folder
+                )
+                filenames = stack.enter_context(
+                    patch.object(
+                        downloads_files,
+                        "generate_filenames_storyitem",
+                        wraps=downloads_files.generate_filenames_storyitem,
+                    )
+                )
+                completed = stack.enter_context(
+                    patch.object(downloads_events, "_emit_scope_completed")
+                )
+
+                def transfer(*_args, request_budget, **_kwargs):
+                    request_budget.consume()
+                    return True
+
+                with patch.object(
+                    downloads_transfer,
+                    "download_storyitem_to_paths",
+                    side_effect=transfer,
+                ) as helper:
+                    result = runner("alice", media_request_cap=1)
 
                 self.assertEqual(result["status"], downloads_models.status_code.SUCCESS)
-                self.assertEqual(
-                    result["completion_reason"],
-                    "media_request_cap",
-                )
                 self.assertEqual(result["downloaded_count"], 1)
                 self.assertEqual(result["media_request_count"], 1)
-                self.assertEqual(result["scope_completed_count"], 0)
+                self.assertEqual(result["scope_completed_count"], int(not more))
+                self.assertEqual(
+                    result.get("completion_reason"),
+                    "media_request_cap" if more else None,
+                )
+                self.assertEqual(completed.call_count, int(not more))
                 helper.assert_called_once()
-                scope_completed.assert_not_called()
+                filenames.assert_called_once()
+                if kind == "highlights":
+                    second.get_items.assert_not_called()
+                self.assertEqual(delay.call_count, 1 if kind == "stories" else 2)
 
     def test_stories_full_scope_processes_every_returned_item(self):
         items = [simple_story_item(f"story-{index}") for index in range(4)]
@@ -1533,7 +1566,7 @@ class AtomicScopeDownloadTests(unittest.TestCase):
                 patch.object(downloads_events, "_emit_scope_completed")
             )
 
-            result = downloads_stories.download_stories("alice", 1, scope_unit="full")
+            result = downloads_stories.download_stories("alice")
 
         self.assertEqual(result["status"], downloads_models.status_code.SUCCESS)
         self.assertEqual(result["downloaded_count"], 4)
@@ -1562,7 +1595,7 @@ class AtomicScopeDownloadTests(unittest.TestCase):
                 patch.object(downloads_runtime.runtime, "iphone_support_enabled", True)
             )
 
-            result = downloads_stories.download_stories("alice", 1, scope_unit="full")
+            result = downloads_stories.download_stories("alice")
 
         self.assertEqual(result["status"], downloads_models.status_code.SUCCESS)
         self.assertEqual(
@@ -1589,7 +1622,7 @@ class AtomicScopeDownloadTests(unittest.TestCase):
                 patch.object(downloads_runtime.runtime, "iphone_support_enabled", False)
             )
 
-            result = downloads_stories.download_stories("alice", 1, scope_unit="full")
+            result = downloads_stories.download_stories("alice")
 
         self.assertEqual(result["status"], downloads_models.status_code.SUCCESS)
         self.assertEqual(delay_mock.call_args_list, [call("request")])
@@ -1646,7 +1679,7 @@ class AtomicScopeDownloadTests(unittest.TestCase):
                 patch.object(diagnostics_console, "_module_print")
             )
 
-            result = downloads_stories.download_stories("alice", 1, scope_unit="full")
+            result = downloads_stories.download_stories("alice")
 
         log_text = "\n".join(
             " ".join(str(arg) for arg in entry.args) for entry in output.call_args_list
@@ -1726,7 +1759,7 @@ class AtomicScopeDownloadTests(unittest.TestCase):
                 patch.object(diagnostics_console, "_module_print")
             )
 
-            result = downloads_stories.download_stories("alice", 1, scope_unit="full")
+            result = downloads_stories.download_stories("alice")
 
         log_text = "\n".join(
             " ".join(str(arg) for arg in entry.args) for entry in output.call_args_list
@@ -1785,7 +1818,7 @@ class AtomicScopeDownloadTests(unittest.TestCase):
                 )
             )
 
-            result = downloads_stories.download_stories("alice", 1, scope_unit="full")
+            result = downloads_stories.download_stories("alice")
 
         self.assertEqual(
             result["status"],
@@ -1846,7 +1879,7 @@ class AtomicScopeDownloadTests(unittest.TestCase):
                 patch.object(diagnostics_console, "_module_print")
             )
 
-            result = downloads_stories.download_stories("alice", 1, scope_unit="full")
+            result = downloads_stories.download_stories("alice")
 
         log_text = "\n".join(
             " ".join(str(arg) for arg in entry.args) for entry in output.call_args_list
@@ -1884,7 +1917,7 @@ class AtomicScopeDownloadTests(unittest.TestCase):
                 patch.object(downloads_events, "_emit_scope_completed")
             )
 
-            result = downloads_stories.download_stories("alice", 1, scope_unit="full")
+            result = downloads_stories.download_stories("alice")
 
         self.assertEqual(
             result["status"],
@@ -1956,7 +1989,7 @@ class AtomicScopeDownloadTests(unittest.TestCase):
                 patch.object(downloads_events, "_emit_scope_completed")
             )
 
-            result = downloads_stories.download_stories("alice", 1, scope_unit="full")
+            result = downloads_stories.download_stories("alice")
 
         self.assertEqual(result["status"], downloads_models.status_code.SUCCESS)
         self.assertEqual(result["downloaded_count"], 1)
@@ -1986,8 +2019,6 @@ class AtomicScopeDownloadTests(unittest.TestCase):
             )
             result = downloads_stories.download_stories(
                 "alice",
-                1,
-                scope_unit="full",
                 media_request_cap=3,
             )
 
@@ -2050,9 +2081,7 @@ class AtomicScopeDownloadTests(unittest.TestCase):
                 patch.object(downloads_events, "_emit_scope_completed")
             )
 
-            result = downloads_highlights.download_highlights(
-                "alice", 1, scope_unit="full"
-            )
+            result = downloads_highlights.download_highlights("alice")
 
         self.assertEqual(result["status"], downloads_models.status_code.SUCCESS)
         self.assertEqual(result["downloaded_count"], 4)
@@ -2108,8 +2137,6 @@ class AtomicScopeDownloadTests(unittest.TestCase):
             )
             result = downloads_highlights.download_highlights(
                 "alice",
-                1,
-                scope_unit="full",
                 media_request_cap=1,
             )
 
@@ -2159,9 +2186,7 @@ class AtomicScopeDownloadTests(unittest.TestCase):
             completed_scope = stack.enter_context(
                 patch.object(downloads_events, "_emit_scope_completed")
             )
-            result = downloads_highlights.download_highlights(
-                "alice", 1, scope_unit="full"
-            )
+            result = downloads_highlights.download_highlights("alice")
 
         self.assertEqual(result["status"], downloads_models.status_code.SUCCESS)
         self.assertEqual(result["downloaded_count"], 1)
@@ -2195,8 +2220,6 @@ class AtomicScopeDownloadTests(unittest.TestCase):
             )
             result = downloads_highlights.download_highlights(
                 "alice",
-                1,
-                scope_unit="full",
                 media_request_cap=3,
             )
 
@@ -2256,10 +2279,23 @@ class AtomicScopeDownloadTests(unittest.TestCase):
             ],
         )
         legacy_posts.assert_not_called()
-        stories.assert_called_once()
-        highlights.assert_called_once()
-        self.assertEqual(stories.call_args.kwargs["scope_unit"], "full")
-        self.assertEqual(highlights.call_args.kwargs["scope_unit"], "full")
+        stories.assert_called_once_with("alice", media_request_cap=None)
+        highlights.assert_called_once_with("alice", media_request_cap=None)
+
+    def test_removed_item_scope_cannot_start_a_full_download(self):
+        for kind, module in (
+            ("stories", downloads_stories),
+            ("highlights", downloads_highlights),
+        ):
+            with (
+                self.subTest(kind=kind),
+                patch.object(module, f"download_{kind}") as run,
+            ):
+                result = downloads_service.download_user_content(
+                    "alice", kind, 1, scope_unit="item"
+                )
+                self.assertEqual(result["status"], downloads_models.status_code.FAILED)
+                run.assert_not_called()
 
     def test_dispatch_rejects_invalid_scope_before_worker(self):
         worker_names = (

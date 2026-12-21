@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import uuid
+
 import inscrawler.downloads.control as downloads_control
 import inscrawler.tasks.schema as tasks_schema
 import inscrawler.ui.console as ui_console
@@ -61,6 +63,8 @@ class QueueControls:
         idx = self._first_runnable_index()
         if idx is not None:
             entry = self.queue_items[idx]
+            self.queue_completed = 0
+            self._risk_run_id = uuid.uuid4().hex[:8]
             self.queue_paused = False
             downloads_control.resume_downloads()
             started = self.start_task_by_index(idx)

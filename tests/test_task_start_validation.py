@@ -1,15 +1,17 @@
-"""Offline GUI coverage for login checks at task execution boundaries."""
+"""Offline GUI coverage for queue startup, completion and blocking errors."""
 
 from __future__ import annotations
 
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 
 import inscrawler.diagnostics.console as diagnostics_console
+import inscrawler.downloads.checkpoints as downloads_checkpoints
 import inscrawler.downloads.control as downloads_control
 import inscrawler.downloads.models as downloads_models
+import inscrawler.downloads.runtime as downloads_runtime
 import inscrawler.downloads.service as downloads_service
 import inscrawler.notifications.service as notifications_service
 import inscrawler.paths as app_paths
@@ -24,6 +26,11 @@ class TaskStartValidationTests(unittest.TestCase):
         window_fixture.MainWindowMinimumHeightTests.setUpClass()
 
     def setUp(self):
+        self.enterContext(
+            patch.object(
+                downloads_runtime, "runtime", downloads_runtime.DownloadRuntime()
+            )
+        )
         self.fixture = window_fixture.MainWindowMinimumHeightTests()
         self.fixture.setUp()
         self.addCleanup(self.fixture.tearDown)
@@ -38,7 +45,11 @@ class TaskStartValidationTests(unittest.TestCase):
             )
         )
         self.configure = self.enterContext(
-            patch.object(downloads_service, "config_settings")
+            patch.object(
+                downloads_service,
+                "config_settings",
+                wraps=downloads_service.config_settings,
+            )
         )
         self.download_worker = self.enterContext(
             patch.object(ui_workers, "DownloadThread")
@@ -46,7 +57,14 @@ class TaskStartValidationTests(unittest.TestCase):
         self.patrol_worker = self.enterContext(patch.object(ui_workers, "PatrolThread"))
         self.download_worker.return_value.isRunning.return_value = False
         self.patrol_worker.return_value.isRunning.return_value = False
-        self.notify = self.enterContext(patch.object(notifications_service, "notify"))
+        self.thread = self.enterContext(
+            patch.object(notifications_service, "threading")
+        ).Thread
+        self.notify = self.enterContext(
+            patch.object(
+                notifications_service, "notify", wraps=notifications_service.notify
+            )
+        )
         self.shutdown = self.enterContext(
             patch.object(self.window, "_maybe_request_shutdown_after_queue")
         )
@@ -87,6 +105,177 @@ class TaskStartValidationTests(unittest.TestCase):
                 "downloaded_count": 0,
             },
         )
+
+    def _start_queue(self, *rows):
+        for name in rows:
+            if name == "patrol":
+                self.window.add_patrol_task()
+            else:
+                self.window.target.setEditText(name)
+                self.window.add_task()
+        self.window.username.setText("owner")
+        self.window.session_cookie.setText("sessionid=test-cookie")
+        self.window.start_download()
+
+    def _finish_patrol(self, *, success=True):
+        account = self.window.active_patrol_entry["patrol_state"]["accounts"][0]
+        account["state"] = "no_updates" if success else "failed"
+        status = downloads_models.status_code
+        with patch.object(downloads_checkpoints, "delete_patrol_resume_checkpoints"):
+            self.window.on_patrol_finished(
+                {"status": status.SUCCESS if success else status.FAILED}
+            )
+
+    def _assert_partial_completion(self):
+        self.notify.assert_called_once_with(
+            "普通下载 1/2 成功，1 个推迟", background=True, task=ANY
+        )
+        self.shutdown.assert_called_once_with()
+        self.assertCountEqual(
+            [
+                entry["status"]
+                for entry in self.window.queue_items
+                if entry["task"]["task_kind"] == "download"
+            ],
+            ["completed", "pending"],
+        )
+
+    def test_earlier_failure_is_included_when_last_download_succeeds(self):
+        self._start_queue("alice", "bob")
+        self.window.download_error("file failed")
+        self.notify.assert_not_called()
+        self._finish_download()
+        self._assert_partial_completion()
+
+    def test_last_download_failure_is_included_after_success(self):
+        self._start_queue("alice", "bob")
+        self._finish_download()
+        self.notify.assert_not_called()
+        self.window.download_error("file failed")
+        self._assert_partial_completion()
+
+    def test_patrol_between_downloads_preserves_the_earlier_failure(self):
+        self._start_queue("alice", "patrol", "bob")
+        self.window.download_error("file failed")
+        self._finish_patrol()
+        self.notify.assert_not_called()
+        self._finish_download()
+        self._assert_partial_completion()
+
+    def test_summary_waits_for_final_patrol_and_counts_only_downloads(self):
+        self._start_queue("alice", "bob", "patrol")
+        self._finish_download()
+        self.window.download_error("file failed")
+        self.notify.assert_not_called()
+        self._finish_patrol(success=False)
+        self._assert_partial_completion()
+
+    def test_summary_uses_last_download_recipient_even_when_patrol_runs_last(self):
+        window = self.window
+        window.webhook.setText("https://example.invalid/first")
+        self._start_queue("alice")
+        window.webhook.setText("https://example.invalid/last")
+        window.target.setEditText("bob")
+        window.add_task()
+        window.webhook.setText("https://example.invalid/patrol")
+        window.add_patrol_task()
+        self._finish_download()
+        window.download_error("file failed")
+        self.thread.assert_not_called()
+        self._finish_patrol()
+
+        self.thread.assert_called_once()
+        with patch.object(notifications_service.requests, "post") as post:
+            self.thread.call_args.kwargs["target"]()
+        post.assert_called_once()
+        self.assertEqual(post.call_args.args[0], "https://example.invalid/last")
+        self.assertEqual(
+            post.call_args.kwargs["json"]["content"], "普通下载 1/2 成功，1 个推迟"
+        )
+
+    def test_patrol_cannot_enable_or_disable_download_notifications(self):
+        choice = self.window.notification
+        for download, patrol in (("", "system"), ("system", "")):
+            with self.subTest(download=download):
+                self.thread.reset_mock()
+                choice.setCurrentIndex(choice.findData(download))
+                self._start_queue("alice")
+                choice.setCurrentIndex(choice.findData(patrol))
+                self.window.add_patrol_task()
+                self._finish_download()
+                self._finish_patrol()
+                self.assertEqual(self.thread.call_count, int(bool(download)))
+
+    def test_patrol_only_round_does_not_repeat_previous_download_summary(self):
+        self._start_queue("alice", "patrol")
+        self._finish_download()
+        self.notify.assert_not_called()
+        self._finish_patrol()
+        self.notify.assert_called_once_with(
+            "普通下载 1/1 成功", background=True, task=ANY
+        )
+        self.notify.reset_mock()
+        self._start_queue("patrol")
+        self._finish_patrol()
+        self.notify.assert_not_called()
+
+    def test_edits_during_patrol_update_the_download_total(self):
+        self._start_queue("patrol", "alice")
+        with patch.object(self.window, "delete_task_file"):
+            self.window._remove_queue_entry_at(1)
+        for name in ("bob", "carol"):
+            self.window.target.setEditText(name)
+            self.window.add_task()
+        self._finish_patrol(success=False)
+        self._finish_download()
+        self.window.download_error("file failed")
+        self._assert_partial_completion()
+
+    def test_feedback_pauses_downloads_without_claiming_login_expired(self):
+        self._start_queue("alice", "bob")
+        error = "Error opening reels page source: 400 Bad Request: feedback_required"
+        self.window.download_authorization_required(error)
+
+        self.assertEqual(self.window._api_status_state, "feedback_required")
+        self.assertEqual(self.warning.call_args.args[1], "Instagram 拒绝了请求")
+        message = self.warning.call_args.args[2]
+        self.assertIn(error, message)
+        self.assertNotIn("需要身份验证", message)
+        self.notify.assert_called_once_with(
+            self.window.tr("notify_queue_paused", error=message), background=True
+        )
+        self.assertFalse(self.window.queue_running)
+        self.assertTrue(all(e["status"] == "pending" for e in self.window.queue_items))
+        self.download_worker.assert_called_once()
+        self.shutdown.assert_not_called()
+
+    def test_login_challenge_still_requires_authentication(self):
+        self._start_queue("alice", "bob")
+        self.window.download_authorization_required("challenge_required")
+
+        self.assertEqual(self.window._api_status_state, "auth_required")
+        self.assertEqual(self.warning.call_args.args[1], "需要身份验证")
+        self.download_worker.assert_called_once()
+        self.shutdown.assert_not_called()
+
+    def test_feedback_during_patrol_preserves_the_blocking_pause(self):
+        self.window.apply_ui_preferences("dark", "en", persist=False)
+        self._start_queue("patrol", "bob")
+        self.window.on_patrol_finished(
+            {
+                "status": downloads_models.status_code.AUTHORIZATION_REQUIRED,
+                "message": "400 Bad Request: FEEDBACK_REQUIRED",
+            }
+        )
+
+        self.assertEqual(self.window._api_status_state, "feedback_required")
+        self.assertEqual(self.warning.call_args.args[1], "Instagram Request Rejected")
+        self.assertIn("FEEDBACK_REQUIRED", self.warning.call_args.args[2])
+        self.assertNotIn("Authentication required", self.warning.call_args.args[2])
+        self.assertTrue(all(e["status"] == "pending" for e in self.window.queue_items))
+        self.download_worker.assert_not_called()
+        self.notify.assert_not_called()
+        self.shutdown.assert_not_called()
 
     def _assert_download_then_patrol_start(self):
         self.window.start_download()

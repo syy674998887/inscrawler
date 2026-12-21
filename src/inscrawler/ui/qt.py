@@ -6,6 +6,8 @@ from PySide6.QtCore import (
     Property,
     QEasingCurve,
     QEvent,
+    QLocale,
+    QLockFile,
     QModelIndex,
     QObject,
     QParallelAnimationGroup,
@@ -16,6 +18,7 @@ from PySide6.QtCore import (
     QRectF,
     QRunnable,
     QSize,
+    QStandardPaths,
     Qt,
     QThread,
     QThreadPool,
@@ -39,6 +42,7 @@ from PySide6.QtGui import (
     QPen,
     QPixmap,
 )
+from PySide6.QtNetwork import QAbstractSocket, QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,

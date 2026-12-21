@@ -747,6 +747,7 @@ class ThreadPipelineStateMappingTests(unittest.TestCase):
     def test_terminal_statuses_stay_on_the_last_real_serial_stage(self):
         cases = (
             ("auth_required", "warning"),
+            ("feedback_required", "warning"),
             ("rate_limited", "danger"),
             ("iphone_quality_unavailable", "danger"),
         )

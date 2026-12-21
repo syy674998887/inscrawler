@@ -1,9 +1,9 @@
-"""Offline regression coverage for the Instaloader 4.16 update.
+"""Offline regression coverage for the Instaloader 4.16 series.
 
 4.16 ships the two former temporary fixes: the iPhone API bearer token derived
 from the session cookies (PR #2771, T1) and the logged-in Posts query on the
-web app's ``api/graphql`` endpoint (PR #2785, T2). Their tests now pin the
-upstream behavior that the app relies on in their place.
+web app's ``api/graphql`` endpoint (PR #2785, T2). 4.16.1 also moves Profile
+metadata (T5) and logged-in Post details there, leaving the Reels list separate.
 """
 
 from __future__ import annotations
@@ -98,6 +98,7 @@ _POSTS_VARIABLES = {
 
 
 _TIMELINE = "xdt_api__v1__feed__user_timeline_graphql_connection"
+_REELS = "xdt_api__v1__clips__user__connection_v2"
 
 
 def _logged_in_context(cookies=None):
@@ -194,11 +195,12 @@ class _RecordingGetJson:
 
 
 class Instaloader416UpdateTests(unittest.TestCase):
-    def test_runtime_dependency_is_416(self):
-        self.assertEqual(instaloader.__version__, "4.16")
-        self.assertEqual(importlib.metadata.version("instaloader"), "4.16")
-        self.assertEqual(instagram_reels.INSTALOADER_VERSION, "4.16")
-        self.assertEqual(instagram_reels._RAW_REELS_INSTALOADER_VERSION, "4.16")
+    def test_runtime_dependency_and_reels_adapter_match_reviewed_release(self):
+        expected = "4.16.1"
+        self.assertEqual(instaloader.__version__, expected)
+        self.assertEqual(importlib.metadata.version("instaloader"), expected)
+        self.assertEqual(instagram_reels.INSTALOADER_VERSION, expected)
+        self.assertEqual(instagram_reels._RAW_REELS_INSTALOADER_VERSION, expected)
 
     @staticmethod
     def _page(connection, nodes, cursor=None):
@@ -295,10 +297,9 @@ class Instaloader416UpdateTests(unittest.TestCase):
             {"media": {"code": "reel1", "taken_at": 1784776879, "media_type": 2}},
             {"media": {"code": "reel2", "taken_at": 1784776800, "media_type": 2}},
         ]
-        connection = "xdt_api__v1__clips__user__connection_v2"
         context.doc_id_graphql_query.side_effect = [
-            self._page(connection, nodes[:1], "page-2"),
-            self._page(connection, nodes[1:]),
+            self._page(_REELS, nodes[:1], "page-2"),
+            self._page(_REELS, nodes[1:]),
         ]
         profile = _logged_in_profile(context)
         with patch.object(
@@ -326,6 +327,73 @@ class Instaloader416UpdateTests(unittest.TestCase):
         self.assertEqual(
             context.doc_id_graphql_query.call_args.args[1]["after"], "page-2"
         )
+
+    def test_reels_first_page_and_detail_use_distinct_endpoints(self):
+        context = _logged_in_context()
+        self.addCleanup(context.close)
+        profile = _logged_in_profile(context)
+        media = _media("HW80V", "123456789", 1_700_000_000)
+        media["user"] = {"pk": "12345", "username": "alice"}
+        request = _RecordingGetJson(
+            [
+                {"status": "ok", **self._page(_REELS, [{"media": media}])},
+                {
+                    "data": {
+                        "xdt_api__v1__media__shortcode__web_info": {"items": [media]}
+                    }
+                },
+            ]
+        )
+        with (
+            patch.object(context, "_get_page", return_value=_START_PAGE) as homepage,
+            patch.object(context, "get_json", request),
+            patch.object(context, "get_iphone_json") as iphone,
+        ):
+            # Simulate the tokens already loaded while resolving the profile.
+            context._web_api_tokens()
+            iterator = instagram_reels._ordinary_post_iterator(profile, "reels")
+            node = instagram_reels._next_real_page_first_item(iterator)
+            self.assertEqual(len(request.calls), 1)
+            post = Post.from_shortcode(
+                context, instagram_reels._raw_reel_shortcode(node)
+            )
+        self.assertEqual(post.shortcode, media["code"])
+        self.assertTrue(post.is_video)
+        self.assertEqual(
+            [(r.path, r.params["doc_id"], r.use_post) for r in request.calls],
+            [
+                ("graphql/query", "7845543455542541", True),
+                ("api/graphql", "27128499623469141", True),
+            ],
+        )
+        self.assertEqual(request.calls[1].params["fb_dtsg"], _FB_DTSG)
+        homepage.assert_called_once()
+        iphone.assert_not_called()
+
+    def test_reels_list_rejection_or_null_connection_never_counts_as_empty(self):
+        rejection = AbortDownloadException(
+            "JSON Query to graphql/query: 400 Bad Request: feedback_required"
+        )
+        for response, error in (
+            (rejection, AbortDownloadException),
+            ({"data": {_REELS: None}}, InvalidArgumentException),
+        ):
+            with self.subTest(error=error):
+                context = Mock(is_logged_in=True, username="viewer")
+                context.doc_id_graphql_query.side_effect = [response]
+                with patch.object(Post, "from_shortcode") as detail:
+                    with self.assertRaises(error) as caught:
+                        iterator = instagram_reels._ordinary_post_iterator(
+                            _logged_in_profile(context), "reels"
+                        )
+                        instagram_reels._node_page_state(iterator)
+                if response is rejection:
+                    self.assertEqual(
+                        downloads_errors.handle_error(caught.exception),
+                        downloads_models.status_code.AUTHORIZATION_REQUIRED,
+                    )
+                context.doc_id_graphql_query.assert_called_once()
+                detail.assert_not_called()
 
     def test_logged_in_profile_metadata_uses_web_api_and_normalizes_access(self):
         for following, blocked in ((False, False), (True, False), (True, True)):
@@ -386,8 +454,7 @@ class Instaloader416UpdateTests(unittest.TestCase):
                 self.assertEqual(
                     context.doc_id_graphql_query.call_args.args[1]["id"], "12345"
                 )
-                # Keep the query variables and normalized state aligned with
-                # 4.16; T5 changes only the endpoint and supplies web tokens.
+                # Match the upstream success path without its TopSearch fallback.
                 upstream_context = Mock(is_logged_in=True)
                 upstream_context.doc_id_graphql_query.return_value = (
                     context.doc_id_graphql_query.return_value
@@ -397,8 +464,8 @@ class Instaloader416UpdateTests(unittest.TestCase):
                 )
                 upstream_profile._obtain_metadata()
                 self.assertEqual(
-                    context.doc_id_graphql_query.call_args.args,
-                    upstream_context.doc_id_graphql_query.call_args.args,
+                    context.doc_id_graphql_query.call_args,
+                    upstream_context.doc_id_graphql_query.call_args,
                 )
                 self.assertEqual(
                     context.doc_id_graphql_query.call_args.kwargs, {"web_api": True}
@@ -515,7 +582,7 @@ class Instaloader416UpdateTests(unittest.TestCase):
         context.get_json.assert_not_called()
         context.get_iphone_json.assert_not_called()
 
-    def test_post_detail_keeps_polaris_query_without_play_count_request(self):
+    def test_logged_in_post_detail_uses_web_api_without_play_count_request(self):
         media = {
             "media_type": 2,
             "code": "HW80V",
@@ -554,14 +621,14 @@ class Instaloader416UpdateTests(unittest.TestCase):
 
                 post = Post.from_shortcode(context, "HW80V")
 
-                # Logged in, the detail query stays on graphql/query.
+                # 4.16.1 changed the endpoint but retained the query ID.
                 context.doc_id_graphql_query.assert_called_once_with(
                     "27128499623469141",
                     {
                         "shortcode": "HW80V",
                         "__relay_internal__pv__PolarisAIGMMediaWebLabelEnabledrelayprovider": False,
                     },
-                    web_api=False,
+                    web_api=True,
                 )
                 self.assertEqual(post._node["__typename"], "GraphVideo")
                 self.assertEqual(post._node["taken_at_timestamp"], 1_700_000_000)

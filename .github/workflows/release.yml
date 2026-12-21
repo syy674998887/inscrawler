@@ -38,7 +38,7 @@ jobs:
           if os.environ["GITHUB_REF_NAME"] != f"v{version}":
               raise SystemExit(f"Expected tag v{version} for this checkout")
       - name: Install build tools
-        run: python -m pip install uv==0.12.10
+        run: python -m pip install uv==0.14.0
       - name: Install locked Windows build dependencies
         run: uv sync --locked --no-dev --group installer
       - name: Build Windows setup executable

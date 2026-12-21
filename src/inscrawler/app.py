@@ -6,6 +6,8 @@ import os
 import sys
 
 import inscrawler.paths as app_paths
+import inscrawler.ui.i18n.text as ui_i18n_text
+import inscrawler.ui.instance as ui_instance
 import inscrawler.ui.main_window as ui_main_window
 import inscrawler.ui.qt as ui_qt
 
@@ -17,6 +19,27 @@ def main():
     app.setFont(app_font)
     app.setApplicationName("inscrawler")
     app.setOrganizationName("inscrawler")
+    try:
+        instance = ui_instance.SingleInstance(ui_instance.instance_directory())
+        if not instance.start():
+            return
+    except OSError as error:
+        language = ui_qt.QLocale.system().name().split("_")[0]
+        text = ui_i18n_text.UI_TEXT.get(language, ui_i18n_text.UI_TEXT["en"])
+        ui_qt.QMessageBox.critical(
+            None,
+            app.applicationName(),
+            text["instance_start_failed"].format(error=error),
+        )
+        sys.exit(1)
+
+    try:
+        sys.exit(_run_window(app, instance))
+    finally:
+        instance.close()
+
+
+def _run_window(app, instance):
     if os.path.exists(app_paths.ICON_FILE):
         app.setWindowIcon(ui_qt.QIcon(app_paths.ICON_FILE))
 
@@ -24,6 +47,7 @@ def main():
     app.setStyle("Fusion")
 
     window = ui_main_window.GUI(capture_console=True)
+    instance.activation_requested.connect(window.show_from_tray)
     window.show()
 
-    sys.exit(app.exec())
+    return app.exec()

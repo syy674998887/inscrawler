@@ -64,19 +64,12 @@ def patrol_user_content(
     try:
         downloads_control.wait_if_paused()
         if kind == "stories":
-            result = downloads_stories.download_stories(
-                username,
-                1,
-                patrol_mode=True,
-            )
+            result = downloads_stories.download_stories(username, patrol_mode=True)
         elif kind == "highlights":
             result = downloads_highlights.download_highlights(
-                username,
-                1,
-                patrol_mode=True,
+                username, patrol_mode=True
             )
         else:
-            page_limit = downloads_results._positive_limit(page_limit)
             post_kwargs = {"patrol_page_limit": page_limit}
             if resume_task_id:
                 post_kwargs["patrol_resume_task_id"] = resume_task_id
@@ -130,11 +123,9 @@ def patrol_targets_once(
     """Run one serial pass and synchronously report each target boundary."""
     targets = _normalize_patrol_targets(target_usernames)
     kind = str(download_media_type or "").strip().lower()
-    page_limit = (
-        downloads_results._positive_limit(page_limit)
-        if kind in downloads_models._RESUMABLE_MEDIA_TYPES
-        else None
-    )
+    resumable = kind in downloads_models._RESUMABLE_MEDIA_TYPES
+    if not resumable:
+        page_limit = None
     processed = failed = unresolved = 0
     updates_found = downloaded = download_failed = 0
 
@@ -223,7 +214,7 @@ def patrol_targets_once(
                 downloads_checkpoints._patrol_resume_task_id(
                     patrol_task_id, target_index
                 )
-                if kind in downloads_models._RESUMABLE_MEDIA_TYPES
+                if resumable
                 else None
             )
             child_kwargs = {}

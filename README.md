@@ -16,8 +16,10 @@ To run from source, open PowerShell in the project folder. These commands use Py
 
 ```powershell
 uv sync --locked
-uv run inscrawler
+uv run --no-sync inscrawler
 ```
+
+Run `uv sync --locked` for initial setup or when updating dependencies. For everyday use, `uv run --no-sync inscrawler` or `.\.venv\Scripts\python.exe -m inscrawler` keeps the existing environment.
 
 1. In **Login Configuration**, enter your Instagram username. Paste the `Cookie` header value from a signed-in browser session or the contents of a Netscape `cookies.txt` export, then click **Save Config**.
 2. Under **Create Task**, enter the target account, choose a media type, and click **Add Task**.
@@ -27,10 +29,14 @@ If you use pip, run `python -m pip install -e .` in an active Python 3.13+ virtu
 
 ## Downloads and settings
 
+These instructions describe the source version. For an installed build, check its release notes.
+
+- One instance runs per Windows user. Launching again restores the existing window, even when minimized or hidden in the system tray. Exit the app before switching data directories.
+- **Download Limit** defaults to one media file when enabled. Stories and Highlights stop as soon as they reach the limit. If the next carousel exceeds the remaining allowance, the task ends before downloading it. Queued tasks keep their original limits. Auto Patrol runs independently of this setting.
 - Pause or resume the queue and drag pending tasks to reorder them. When you switch tasks or exit, the app finishes the current file first.
 - Enable **iPhone Quality** to download native iPhone media. You can preview photos in the app. For video thumbnails, add `ffmpeg` to your `PATH`. [Download FFmpeg](https://ffmpeg.org/download.html)
-- Receive completion notifications on your desktop, in Discord, or via Telegram.
-- If you enable **Shut down after queue**, you have 60 seconds to cancel before Windows force-closes open apps and shuts down. Unsaved changes may be lost.
+- Receive notifications on your desktop, in Discord, or via Telegram. The end-of-queue summary counts successful and deferred regular downloads and uses the notification settings of the last regular download that ran. Auto Patrol reports downloaded updates separately.
+- If you enable **Shut down after queue**, you have 60 seconds to cancel before Windows force-closes open apps and shuts down. If saving tasks fails, inscrawler cancels shutdown and shows an error. Otherwise, unsaved changes in other apps may be lost.
 
 The Windows installer keeps settings, sessions, tasks, and downloads in `%LOCALAPPDATA%\inscrawler`, separate from the program files. Upgrading or uninstalling preserves this data. Source checkouts use the project folder and wheel installs use the launch directory. Downloads default to `data/` under that location. Set `INSCRAWLER_HOME` before launch to choose another data directory. [Configuration template](.env.example)
 
@@ -39,14 +45,14 @@ The Windows installer keeps settings, sessions, tasks, and downloads in `%LOCALA
 Application code lives in `src/inscrawler/`, offline tests in `tests/`, and maintenance scripts in `tools/`. Windows CI runs the same checks.
 
 ```powershell
-uv run ruff check --no-cache src tests tools gui.py
-uv run ruff format --check --no-cache src tests tools gui.py
+uv run --no-sync ruff check --no-cache src tests tools gui.py
+uv run --no-sync ruff format --check --no-cache src tests tools gui.py
 $env:QT_QPA_PLATFORM = 'offscreen'
-uv run python -m unittest discover -s tests -v
+uv run --no-sync python -m unittest discover -s tests -v
 uv build
-uv run python tools/check_distribution.py
+uv run --no-sync python tools/check_distribution.py
 ```
 
-To publish a release, commit the project version in `pyproject.toml` and its updated `uv.lock`, then push the matching tag (for example, `git tag v1.0` followed by `git push origin v1.0`). GitHub Actions tests the app, verifies installation and removal, and publishes the setup executable to GitHub Releases. For a local build on Windows x64, run `uv run --python 3.13 --locked --group installer python tools/build_windows_installer.py`.
+To publish a release, commit the project version in `pyproject.toml` and its updated `uv.lock`, then push the matching tag. GitHub Actions tests the app, verifies installation and removal, and publishes the setup executable to GitHub Releases. For a local build on Windows x64, run `uv run --python 3.13 --locked --group installer python tools/build_windows_installer.py`.
 
 Built with [Instaloader](https://github.com/instaloader/instaloader) and [PySide6](https://doc.qt.io/qtforpython-6/). Released under the [MIT License](LICENSE).

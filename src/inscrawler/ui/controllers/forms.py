@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import inscrawler.tasks.schema as tasks_schema
-import inscrawler.ui.i18n.options as ui_i18n_options
 import inscrawler.ui.qt as ui_qt
 
 
@@ -152,13 +151,6 @@ class FormController:
         ):
             self._set_fixed_height_from_hint(self.patrol_group)
             self._sync_minimum_window_height()
-
-    def _theme_label(self, theme_key, language=None):
-        target_language = language or self.ui_language
-        for key, labels in ui_i18n_options.THEME_OPTIONS:
-            if key == theme_key:
-                return labels.get(target_language, labels["en"])
-        return theme_key
 
     def _media_badge_label(self, media_kind):
         labels = {

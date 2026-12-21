@@ -14,6 +14,7 @@ import inscrawler.downloads.service as downloads_service
 import inscrawler.tasks.schema as tasks_schema
 import inscrawler.ui.console as ui_console
 import inscrawler.ui.controllers.logs as ui_controllers_logs
+import inscrawler.ui.controllers.status as ui_controllers_status
 import inscrawler.ui.qt as ui_qt
 import inscrawler.ui.workers as ui_workers
 
@@ -697,14 +698,12 @@ class PatrolController:
         elif status == downloads_models.status_code.AUTHORIZATION_REQUIRED:
             self._finish_active_patrol_task("deferred", message)
             self._move_entry_to_queue_tail(entry)
-            self.update_api_status("auth_required")
-            full_message = self.tr("auth_required_message", error=message)
-            ui_console.print(full_message)
-            self._show_message_box(
-                ui_qt.QMessageBox.Icon.Critical,
-                self.tr("dialog_auth_required_title"),
-                full_message,
+            api_status, title, full_message = (
+                ui_controllers_status._authorization_notice(self.tr, message)
             )
+            self.update_api_status(api_status)
+            ui_console.print(full_message)
+            self._show_message_box(ui_qt.QMessageBox.Icon.Critical, title, full_message)
             blocking_failure = True
         elif status == downloads_models.status_code.RATE_LIMITED:
             self._finish_active_patrol_task("deferred", message)
@@ -795,6 +794,8 @@ class PatrolController:
             )
             return
 
+        if allow_handoff and not blocking_failure:
+            self._notify_download_summary()
         self._finalize_queue_run()
 
         self.update_download_button_state()

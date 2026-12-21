@@ -23,21 +23,17 @@ import inscrawler.instagram.session as instagram_session
 
 def download_stories(
     target_username,
-    limit,
     *,
     patrol_mode=False,
-    scope_unit="item",
     media_request_cap=None,
 ):
     patrol_mode = bool(patrol_mode)
-    full_scope = not patrol_mode and scope_unit == "full"
-    downloaded = found = checked = already_downloaded = updates_found = 0
+    downloaded = checked = already_downloaded = updates_found = 0
     download_failed = 0
-    full_item_count = 0
     expired_web_only_count = 0
     iphone_media_ids = None
-    budget = downloads_models._MediaRequestBudget(
-        media_request_cap if full_scope else None
+    budget = (
+        None if patrol_mode else downloads_models._MediaRequestBudget(media_request_cap)
     )
     L = instagram_session.get_loader()
     if L is None:
@@ -48,8 +44,6 @@ def download_stories(
             result["status"],
             result["message"],
             patrol_mode=patrol_mode,
-            scope_completed_count=0 if full_scope else None,
-            media_request_count=budget.used if full_scope else None,
             blocking_failure=result.get("blocking_failure", False),
         )
 
@@ -60,8 +54,6 @@ def download_stories(
                 downloads_models.status_code.USER_NOT_FOUND,
                 f"User @{target_username} does not exist",
                 patrol_mode=patrol_mode,
-                scope_completed_count=0 if full_scope else None,
-                media_request_count=budget.used if full_scope else None,
             )
 
         accessible = instagram_profile._ensure_accessible(L, profile)
@@ -70,8 +62,6 @@ def download_stories(
                 accessible,
                 f"Cannot access @{target_username} ({accessible})",
                 patrol_mode=patrol_mode,
-                scope_completed_count=0 if full_scope else None,
-                media_request_count=budget.used if full_scope else None,
             )
 
         downloads_avatar.sync_profile_picture_best_effort(L, profile, target_username)
@@ -87,31 +77,23 @@ def download_stories(
                 stories = instagram_hotfixes.get_target_stories(L, profile)
                 try:
                     if not stories:
-                        items = iter(()) if patrol_mode else []
+                        items = ()
                     elif patrol_mode:
                         # Stories have one current reel rather than a pageable
                         # detection window.  Patrol consumes this iterator to
                         # exhaustion and applies no item/page depth.
                         items = iter(stories[0].get_items())
                     else:
-                        # Preserve the ordinary serial path's existing eager
-                        # fetch behavior. Story.get_items() triggers
-                        # Instaloader's iPhone reel request on first iteration.
+                        # Ordinary downloads build an eager snapshot. Check
+                        # the iPhone reel first to distinguish expired Web items.
+                        iphone_reel_absent = False
                         if downloads_runtime.runtime.iphone_support_enabled:
                             diagnostics_risk._risk_api("story_iphone")
-                        # Full scopes send that request first. Without an iPhone
-                        # reel, only a Web reel whose items have all expired is
-                        # skipped; anything else fails without another request.
-                        iphone_reel_absent = (
-                            full_scope
-                            and downloads_runtime.runtime.iphone_support_enabled
-                            and instagram_media._load_story_iphone_reel(stories[0])
-                        )
+                            iphone_reel_absent = (
+                                instagram_media._load_story_iphone_reel(stories[0])
+                            )
                         items = list(stories[0].get_items())
-                        if (
-                            full_scope
-                            and downloads_runtime.runtime.iphone_support_enabled
-                        ):
+                        if downloads_runtime.runtime.iphone_support_enabled:
                             iphone_media_ids = instagram_media._story_iphone_media_ids(
                                 stories[0]
                             )
@@ -149,40 +131,11 @@ def download_stories(
                 s,
                 f"Error fetching stories for {target_username}: {e}",
                 patrol_mode=patrol_mode,
-                scope_completed_count=0 if full_scope else None,
-                media_request_count=budget.used if full_scope else None,
-            )
-
-        if not stories:
-            if full_scope:
-                downloads_events._emit_scope_completed(
-                    {
-                        "scope_unit": "full",
-                        "download_category": "stories",
-                        "item_count": 0,
-                        "scope_completed_count": 1,
-                    }
-                )
-            message = (
-                downloads_results._patrol_content_message(
-                    target_username, "stories", 0, 0, 0, 0
-                )
-                if patrol_mode
-                else f"No stories found for {target_username}"
-            )
-            return downloads_results._content_result(
-                downloads_models.status_code.SUCCESS,
-                message,
-                patrol_mode=patrol_mode,
-                scope_completed_count=1 if full_scope else None,
-                media_request_count=budget.used if full_scope else None,
             )
 
         download_error = None
         item_index = 0
-        while patrol_mode or full_scope or found < limit:
-            if not patrol_mode and item_index >= len(items):
-                break
+        while stories and (patrol_mode or item_index < len(items)):
             downloads_control.wait_if_paused()
             try:
                 if patrol_mode:
@@ -209,7 +162,7 @@ def download_stories(
                     f"Stories fetch aborted by {type(e).__name__}: {e}"
                 )
                 break
-            if full_scope and downloads_runtime.runtime.iphone_support_enabled:
+            if not patrol_mode and downloads_runtime.runtime.iphone_support_enabled:
                 web_only = instagram_media._storyitem_web_only_info(
                     item, iphone_media_ids
                 )
@@ -242,14 +195,11 @@ def download_stories(
                             f"item is not confirmed expired, so strict iPhone "
                             f"quality handling remains enabled ({source_counts})"
                         )
-            if full_scope:
-                full_item_count += 1
-            if patrol_mode:
-                checked += 1
+            checked += 1
             downloads_events.emit_content_phase_status("stories", "prepare")
             paths = downloads_files.generate_filenames_storyitem(item, save_folder)
             if not paths:
-                if full_scope:
+                if not patrol_mode:
                     download_failed += 1
                     download_error = (
                         downloads_models.status_code.FAILED,
@@ -262,20 +212,6 @@ def download_stories(
                 if patrol_mode:
                     already_downloaded += 1
                 continue
-            if full_scope and not budget.can_fit(len(paths)):
-                message = (
-                    f"Download limit cannot fit the next story item for "
-                    f"@{target_username} ({len(paths)} file request(s) needed)"
-                )
-                diagnostics_console.print(message)
-                return downloads_results._content_result(
-                    downloads_models.status_code.SUCCESS,
-                    message,
-                    downloaded,
-                    scope_completed_count=0,
-                    media_request_count=budget.used,
-                    completion_reason="media_request_cap",
-                )
             if patrol_mode:
                 updates_found += 1
             downloads_control.wait_if_paused()
@@ -289,7 +225,7 @@ def download_stories(
                         item,
                         paths,
                         download_category="stories",
-                        request_budget=budget if full_scope else None,
+                        request_budget=budget,
                     ):
                         downloaded += 1
                         downloads_events._emit_item_completed(
@@ -297,7 +233,7 @@ def download_stories(
                         )
                     else:
                         download_failed += 1
-                        if full_scope:
+                        if not patrol_mode:
                             download_error = (
                                 downloads_models.status_code.FAILED,
                                 f"Failed downloading a story item for @{target_username}",
@@ -314,15 +250,22 @@ def download_stories(
                     diagnostics_console.print(
                         f"Stories download aborted by {type(e).__name__}: {e}"
                     )
-                    break
-                finally:
+
+                if patrol_mode or item_index < len(items):
+                    if (
+                        download_error is None
+                        and budget is not None
+                        and budget.exhausted
+                    ):
+                        return downloads_results._media_cap_result(
+                            target_username, downloaded, budget
+                        )
                     if (
                         download_error is None
                         or download_error[0]
                         != downloads_models.status_code.RATE_LIMITED
-                    ) and (not full_scope or item_index < len(items)):
+                    ):
                         downloads_control.delay("request")
-            found += 1
             if download_error is not None:
                 break
 
@@ -343,12 +286,11 @@ def download_stories(
                 already_downloaded_count=already_downloaded,
                 updates_found_count=updates_found,
                 download_failed_count=download_failed,
-                scope_completed_count=0 if full_scope else None,
-                media_request_count=budget.used if full_scope else None,
+                budget=budget,
             )
 
-        message = (
-            downloads_results._patrol_content_message(
+        if patrol_mode:
+            message = downloads_results._patrol_content_message(
                 target_username,
                 "stories",
                 checked,
@@ -357,30 +299,24 @@ def download_stories(
                 downloaded,
                 download_failed,
             )
-            if patrol_mode
-            else (
-                f"Downloaded {downloaded} new stories for @{target_username} "
-                f"({download_failed} failed)"
-                if download_failed
-                else f"Downloaded {downloaded} new stories for @{target_username}"
-            )
-        )
-        result_status = (
-            downloads_models.status_code.FAILED
-            if download_failed > 0
-            else downloads_models.status_code.SUCCESS
-        )
-        if full_scope and download_failed == 0:
+        else:
             downloads_events._emit_scope_completed(
                 {
                     "scope_unit": "full",
                     "download_category": "stories",
-                    "item_count": full_item_count,
+                    "item_count": checked,
                     "scope_completed_count": 1,
                 }
             )
+            message = (
+                f"Downloaded {downloaded} new stories for @{target_username}"
+                if stories
+                else f"No stories found for {target_username}"
+            )
         return downloads_results._content_result(
-            result_status,
+            downloads_models.status_code.FAILED
+            if download_failed
+            else downloads_models.status_code.SUCCESS,
             message,
             downloaded,
             patrol_mode=patrol_mode,
@@ -388,12 +324,8 @@ def download_stories(
             already_downloaded_count=already_downloaded,
             updates_found_count=updates_found,
             download_failed_count=download_failed,
-            scope_completed_count=(
-                1
-                if full_scope and download_failed == 0
-                else (0 if full_scope else None)
-            ),
-            media_request_count=budget.used if full_scope else None,
+            scope_completed_count=1,
+            budget=budget,
         )
     except downloads_models.DownloadStopRequested as e:
         if patrol_mode:
@@ -408,9 +340,8 @@ def download_stories(
                 download_failed_count=download_failed,
             )
         e.downloaded_count = downloaded
-        if full_scope:
-            e.scope_completed_count = 0
-            e.media_request_count = budget.used
+        e.scope_completed_count = 0
+        e.media_request_count = budget.used
         raise
     finally:
         downloads_events.emit_download_status("idle")

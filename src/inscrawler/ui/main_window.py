@@ -91,7 +91,7 @@ class GUI(
         self.queue_paused = False
         self._download_stop_reason = None
         self._queue_handoff_target_id = None
-        self.queue_started = 0
+        self._last_download_task = None
         self.queue_completed = 0
         self._risk_run_id = None
         self.patrol_thread = None
@@ -771,6 +771,7 @@ class GUI(
         "preparing_stories": ("status_preparing_stories", "accent"),
         "preparing_highlights": ("status_preparing_highlights", "accent"),
         "auth_required": ("status_auth_required", "warning"),
+        "feedback_required": ("status_feedback_required", "warning"),
         "rate_limited": ("status_rate_limited", "danger"),
         "iphone_quality_unavailable": ("status_iphone_quality_unavailable", "danger"),
         "error": ("status_error", "danger"),
@@ -799,6 +800,7 @@ class GUI(
         {
             "error",
             "auth_required",
+            "feedback_required",
             "rate_limited",
             "iphone_quality_unavailable",
         }

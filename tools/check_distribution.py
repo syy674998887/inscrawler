@@ -17,15 +17,18 @@ PRIVATE_ROOTS = {
     "cache",
     "docs",
     "reference",
+    "preview",
     ".venv",
 }
+PUBLIC_DOCUMENTS = {"README.md", "README.zh-CN.md"}
 
 
 def check_local_files(names: set[str]) -> None:
     for name in names:
         path = PurePosixPath(name)
         if path.parts and (
-            path.parts[0] in PRIVATE_ROOTS or path.name.casefold() == "agents.md"
+            path.parts[0].casefold() in PRIVATE_ROOTS
+            or (path.suffix.casefold() == ".md" and name not in PUBLIC_DOCUMENTS)
         ):
             raise ValueError(f"Unexpected local-only content in distribution: {name}")
 

@@ -12,7 +12,6 @@ wheels/
 .ruff_cache/
 /.claude/
 /.codex/
-AGENTS.md
 
 # Downloaded data
 /data/
@@ -29,7 +28,12 @@ AGENTS.md
 /cache/
 
 # Local maintenance documentation (kept outside Git and release archives)
+AGENTS.md
+CLAUDE.md
+NEXT.md
 /docs/
+/preview/
+/design/**/*.md
 
 # Local upstream checkouts
 /reference/

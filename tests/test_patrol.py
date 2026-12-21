@@ -1,8 +1,7 @@
 """Offline contract tests for the serial patrol download path.
 
-These tests deliberately mock profile/API/CDN access. They exercise the
-detection boundary and the promoted full serial scan without an Instagram
-session.
+These tests mock profile/API/CDN access. They cover paged detection and
+the full scans used for Stories and Highlights without an Instagram session.
 """
 
 from __future__ import annotations
@@ -353,8 +352,6 @@ class PatrolDownloadTests(unittest.TestCase):
         self,
         already_flags,
         *,
-        limit,
-        patrol_mode=False,
         sync_observer=None,
         timeline=None,
     ):
@@ -431,10 +428,7 @@ class PatrolDownloadTests(unittest.TestCase):
                 )
             )
 
-            kwargs = {}
-            if patrol_mode:
-                kwargs["patrol_mode"] = True
-            result = downloads_stories.download_stories("alice", limit, **kwargs)
+            result = downloads_stories.download_stories("alice", patrol_mode=True)
             if sync_observer is not None:
                 sync_observer["profile_sync"] = profile_sync_mock
 
@@ -444,7 +438,6 @@ class PatrolDownloadTests(unittest.TestCase):
         self,
         already_flags_by_highlight,
         *,
-        patrol_mode=False,
         pathless_markers=(),
         download_results=None,
         download_exception_marker=None,
@@ -532,8 +525,7 @@ class PatrolDownloadTests(unittest.TestCase):
                 )
             )
 
-            kwargs = {"patrol_mode": True} if patrol_mode else {}
-            result = downloads_highlights.download_highlights("alice", 1, **kwargs)
+            result = downloads_highlights.download_highlights("alice", patrol_mode=True)
 
         return (
             result,
@@ -1065,13 +1057,11 @@ class PatrolDownloadTests(unittest.TestCase):
         self.assertEqual(result.get("download_failed_count"), 1)
         self.assertFalse(result.get("no_updates_confirmed"))
 
-    def test_stories_first_missing_promotes_and_scans_remaining_items(self):
+    def test_stories_patrol_downloads_only_missing_items_in_order(self):
         timeline = []
 
         result, loader, existing_mock, download_mock = self._run_stories(
             [True, False, True, False],
-            limit=1,
-            patrol_mode=True,
             timeline=timeline,
         )
 
@@ -1104,8 +1094,6 @@ class PatrolDownloadTests(unittest.TestCase):
         observer = {}
         result, loader, existing_mock, download_mock = self._run_stories(
             [True, True, True, False],
-            limit=99,
-            patrol_mode=True,
             sync_observer=observer,
         )
 
@@ -1132,7 +1120,6 @@ class PatrolDownloadTests(unittest.TestCase):
             download_mock,
         ) = self._run_highlights(
             [[True, False], [False, True, True]],
-            patrol_mode=True,
         )
 
         loader.get_highlights.assert_called_once()
@@ -1164,7 +1151,6 @@ class PatrolDownloadTests(unittest.TestCase):
     def test_highlights_patrol_continues_after_pathless_and_failed_items(self):
         result, _, highlights, _, existing_mock, download_mock = self._run_highlights(
             [[False, False], [True]],
-            patrol_mode=True,
             pathless_markers={"highlight-0-0"},
             download_results={"highlight-0-1": False},
         )
@@ -1184,7 +1170,6 @@ class PatrolDownloadTests(unittest.TestCase):
     def test_highlights_patrol_download_exception_aborts_with_partial_stats(self):
         result, _, highlights, _, existing_mock, download_mock = self._run_highlights(
             [[True, False], [True]],
-            patrol_mode=True,
             download_exception_marker="highlight-0-1",
         )
 
@@ -1235,12 +1220,12 @@ class PatrolDownloadTests(unittest.TestCase):
             (
                 "stories",
                 (downloads_stories, "download_stories"),
-                ("alice", 1),
+                ("alice",),
             ),
             (
                 "highlights",
                 (downloads_highlights, "download_highlights"),
-                ("alice", 1),
+                ("alice",),
             ),
         )
         for media_type, (serial_owner, serial_name), serial_args in cases:
@@ -1285,7 +1270,7 @@ class PatrolDownloadTests(unittest.TestCase):
             result = tasks_patrol.patrol_user_content("alice", "stories")
 
         self.assertEqual(result, expected)
-        stories.assert_called_once_with("alice", 1, patrol_mode=True)
+        stories.assert_called_once_with("alice", patrol_mode=True)
 
         with patch.object(
             tasks_patrol,
@@ -1318,7 +1303,7 @@ class PatrolDownloadTests(unittest.TestCase):
             )
 
         self.assertEqual(result, expected)
-        highlights.assert_called_once_with("alice", 1, patrol_mode=True)
+        highlights.assert_called_once_with("alice", patrol_mode=True)
         posts.assert_not_called()
 
         failed = dict(

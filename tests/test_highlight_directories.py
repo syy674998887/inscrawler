@@ -46,9 +46,7 @@ class HighlightDirectoryTests(unittest.TestCase):
                 stack.enter_context(
                     patch.object(module, name, return_value=return_value)
                 )
-            result = downloads_highlights.download_highlights(
-                "offline", 1, scope_unit="full"
-            )
+            result = downloads_highlights.download_highlights("offline")
 
         self.assertEqual(result["status"], downloads_models.status_code.SUCCESS)
         for highlight in highlights:

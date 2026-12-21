@@ -178,7 +178,14 @@ class DesktopController:
             self.flush_preview_history()
             if self._console_capture_bridge is not None:
                 self._console_capture_bridge.flush()
-            self.save_tasks()
+            if not self.save_tasks():
+                ui_console.print("Shutdown cancelled because task saving failed")
+                self._show_message_box(
+                    ui_qt.QMessageBox.Icon.Critical,
+                    self.tr("dialog_error_title"),
+                    self.tr("shutdown_save_failed"),
+                )
+                return False
             completed = ui_platform._run_system_shutdown_command(
                 ui_platform._system_shutdown_command()
             )

@@ -6,8 +6,7 @@ import copy
 import json
 import tempfile
 import unittest
-from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 import requests
 from instaloader import InstaloaderContext, Profile
@@ -104,16 +103,24 @@ class InstagramHotfixTests(unittest.TestCase):
         }
         self.profile = Profile(self.context, {"id": "7", "username": "target"})
 
-    def test_t3_sentinel_upstream_416_still_uses_rejected_login_query(self):
-        context = SimpleNamespace(
-            graphql_query=Mock(return_value={"data": {"user": {"username": "v"}}})
-        )
-        self.assertEqual(InstaloaderContext.test_login(context), "v")
-        context.graphql_query.assert_called_once_with(
-            "d6f4427fbe92d846298cf93df0b937d3", {}
-        )
+    def test_t3_sentinel_upstream_login_only_resolves_cookie_user_id(self):
+        # Call the unpatched method. 4.16.1 trusts the profile username even
+        # when the returned ID differs from the session's expected ID.
+        response = _profile_response()
+        self.assertNotEqual(self.context.user_id, response["data"]["user"]["pk"])
+        with (
+            patch.object(
+                self.context, "doc_id_graphql_query", return_value=response
+            ) as query,
+            patch.object(self.context, "get_iphone_json") as identity,
+        ):
+            self.assertEqual(InstaloaderContext.test_login(self.context), "target")
+        query.assert_called_once()
+        self.assertEqual(query.call_args.args[1]["id"], self.context.user_id)
+        self.assertTrue(query.call_args.kwargs["web_api"])
+        identity.assert_not_called()
 
-    def test_t4_sentinel_upstream_416_still_uses_rejected_story_query(self):
+    def test_t4_sentinel_upstream_still_uses_legacy_story_query(self):
         with patch.object(
             self.context, "graphql_query", return_value={"data": {"reels_media": []}}
         ) as query:
@@ -130,15 +137,7 @@ class InstagramHotfixTests(unittest.TestCase):
             with self.assertRaises(InvalidArgumentException):
                 hotfixes.get_target_stories(self.loader, self.profile)
             with self.assertRaises(InvalidArgumentException):
-                hotfixes.query_profile_metadata(self.context, {"id": "7"})
-
-    def test_t5_sentinel_upstream_416_still_uses_legacy_profile_endpoint(self):
-        with patch.object(
-            self.context, "doc_id_graphql_query", return_value=_profile_response()
-        ) as query:
-            self.profile._obtain_metadata()
-        self.assertEqual(query.call_args.args[0], "27937681195819736")
-        self.assertFalse(query.call_args.kwargs.get("web_api", False))
+                instagram_profile._load_logged_in_metadata(self.context, self.profile)
 
     def test_profile_web_request_preserves_identity_and_access_checks(self):
         response = _profile_response()
@@ -317,11 +316,11 @@ class InstagramHotfixTests(unittest.TestCase):
         query.assert_not_called()
         self.assertFalse(self.profile._has_full_metadata)
 
-    def test_profile_hotfix_rejects_anonymous_context_before_loading_tokens(self):
+    def test_logged_in_metadata_rejects_anonymous_context_before_loading_tokens(self):
         self.context.username = None
         with patch.object(self.context, "_web_api_tokens") as tokens:
             with self.assertRaises(LoginRequiredException):
-                hotfixes.query_profile_metadata(self.context, {"id": "7"})
+                instagram_profile._load_logged_in_metadata(self.context, self.profile)
         tokens.assert_not_called()
 
     def test_login_uses_real_identity_and_scopes_cookies_without_changing_values(self):

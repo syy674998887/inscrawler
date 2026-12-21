@@ -2,7 +2,26 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tools import deduplicate
+from tools import check_distribution, deduplicate
+
+
+class DistributionContentTests(unittest.TestCase):
+    def test_only_public_readmes_and_no_local_material_are_distributed(self):
+        check_distribution.check_local_files(
+            {"README.md", "README.zh-CN.md", "LICENSE", ".env.example", "tools/test.py"}
+        )
+        for name in (
+            "AGENTS.md",
+            "tests/CLAUDE.md",
+            "NEXT.md",
+            "docs/archive/history.zip",
+            "reference/source.py",
+            "preview/index.html",
+            "design/notes.MD",
+            "tools/README.md",
+        ):
+            with self.subTest(path=name), self.assertRaises(ValueError):
+                check_distribution.check_local_files({name})
 
 
 class DeduplicateSafetyTests(unittest.TestCase):

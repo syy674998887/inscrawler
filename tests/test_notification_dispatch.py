@@ -30,7 +30,12 @@ class NotificationDispatchTests(unittest.TestCase):
                 target.queue_items[:] = [active]
                 target.queue_paused = False
                 target.queue_list = Mock()
-                target.add_task_to_queue = Mock()
+                active["task"].update(
+                    notification="discord", webhook="https://example.invalid/old"
+                )
+                target.add_task_to_queue = lambda task, status, **_: (
+                    target.queue_items.append({"task": task, "status": status})
+                )
                 target._maybe_request_shutdown_after_queue = Mock()
                 release = threading.Event()
                 finished = threading.Event()

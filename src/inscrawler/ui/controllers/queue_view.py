@@ -29,8 +29,6 @@ class QueueViewController:
         self.save_settings()
         task = self.build_task_from_ui(target_user)
         self.add_task_to_queue(task, "pending")
-        if self.queue_running:
-            self.queue_started += 1
         self.update_download_button_state()
         ui_console.print(
             f"Queued @{task['target_user']} {task['download_media_type'].capitalize()}"
@@ -723,7 +721,7 @@ class QueueViewController:
         self._thread_pipeline_stop_requested = False
         self._download_stop_reason = None
         self._queue_handoff_target_id = None
-        self.queue_started = 0
+        self._last_download_task = None
         self.queue_completed = 0
         self.current_queue_index = None
         self.update_download_button_state()
@@ -738,23 +736,11 @@ class QueueViewController:
             except RuntimeError:
                 self._log_dialog = None
 
-    def _adjust_queue_counts_after_removal(self, entry):
-        # Only unfinished download rows were counted into this run (see
-        # _count_batch_tasks); history and patrol rows never were.
-        if (
-            self.queue_running
-            and self.queue_started > 0
-            and entry["status"] in ("pending", "stopped")
-            and not tasks_schema._is_auto_patrol_task(entry.get("task"))
-        ):
-            self.queue_started = max(self.queue_completed, self.queue_started - 1)
-
     def _remove_queue_entry_at(self, row):
         if row < 0 or row >= len(self.queue_items):
             return None
         removed = self.queue_items.pop(row)
         self.queue_list.takeItem(row)
-        self._adjust_queue_counts_after_removal(removed)
         if self.current_queue_index is not None:
             if row < self.current_queue_index:
                 self.current_queue_index -= 1

@@ -30,22 +30,37 @@ import inscrawler.instagram.reels as instagram_reels
 import inscrawler.instagram.session as instagram_session
 
 
+def _positive_page_limit(value):
+    try:
+        return max(1, int(value))
+    except (TypeError, ValueError):
+        return 1
+
+
 def download_post_pages(target_username, kind, page_limit, media_request_cap=None):
     """Download ordinary post-like content in complete remote response pages."""
-    page_limit = downloads_results._positive_limit(page_limit)
+    page_limit = _positive_page_limit(page_limit)
     budget = downloads_models._MediaRequestBudget(media_request_cap)
     downloaded = completed_pages = 0
     iterator = None
     replay_current = False
+
+    def page_result(status, message, **details):
+        return downloads_results._content_result(
+            status,
+            message,
+            downloaded,
+            scope_completed_count=completed_pages,
+            budget=budget,
+            **details,
+        )
+
     L = instagram_session.get_loader()
     if L is None:
         result = downloads_errors._err_for_unavailable_client(target_username, kind)
-        return downloads_results._post_page_result(
+        return page_result(
             result["status"],
             result["message"],
-            0,
-            0,
-            budget,
             blocking_failure=result.get("blocking_failure", False),
         )
 
@@ -70,33 +85,24 @@ def download_post_pages(target_username, kind, page_limit, media_request_cap=Non
     def cap_completed(message):
         diagnostics_console.print(message)
         downloads_checkpoints._delete_resume_checkpoint(kind, log=True)
-        return downloads_results._post_page_result(
+        return page_result(
             downloads_models.status_code.SUCCESS,
             message,
-            downloaded,
-            completed_pages,
-            budget,
             completion_reason="media_request_cap",
         )
 
     try:
         profile = instagram_profile.resolve_profile(L, target_username)
         if profile is None:
-            return downloads_results._post_page_result(
+            return page_result(
                 downloads_models.status_code.USER_NOT_FOUND,
                 f"User @{target_username} does not exist",
-                downloaded,
-                completed_pages,
-                budget,
             )
         accessible = instagram_profile._ensure_accessible(L, profile)
         if accessible:
-            return downloads_results._post_page_result(
+            return page_result(
                 accessible,
                 f"Cannot access @{target_username} ({accessible})",
-                downloaded,
-                completed_pages,
-                budget,
             )
 
         downloads_avatar.sync_profile_picture_best_effort(L, profile, target_username)
@@ -139,12 +145,9 @@ def download_post_pages(target_username, kind, page_limit, media_request_cap=Non
             raise
         except Exception as e:
             s = downloads_errors.handle_error(e)
-            return downloads_results._post_page_result(
+            return page_result(
                 s,
                 f"Error opening {kind} page source for {target_username}: {e}",
-                downloaded,
-                completed_pages,
-                budget,
             )
 
         while completed_pages < page_limit:
@@ -177,12 +180,9 @@ def download_post_pages(target_username, kind, page_limit, media_request_cap=Non
                 replay_current = True
                 if getattr(iterator, "_data", None) is page_data_before_next:
                     save_cursor(True)
-                return downloads_results._post_page_result(
+                return page_result(
                     downloads_models.status_code.FAILED,
                     f"Post changed while opening a {kind} page for {target_username}: {e}",
-                    downloaded,
-                    completed_pages,
-                    budget,
                 )
             except Exception as e:
                 s = downloads_errors.handle_error(e)
@@ -192,12 +192,9 @@ def download_post_pages(target_username, kind, page_limit, media_request_cap=Non
                             iterator, previous_total_index
                         )
                     )
-                return downloads_results._post_page_result(
+                return page_result(
                     s,
                     f"Error fetching {kind} page for {target_username}: {e}",
-                    downloaded,
-                    completed_pages,
-                    budget,
                 )
 
             if first_item is instagram_reels._NO_PAGE_ITEM:
@@ -227,12 +224,9 @@ def download_post_pages(target_username, kind, page_limit, media_request_cap=Non
                     except PostChangedException as e:
                         replay_current = True
                         save_cursor(True)
-                        return downloads_results._post_page_result(
+                        return page_result(
                             downloads_models.status_code.FAILED,
                             f"Post changed while consuming {kind} page for {target_username}: {e}",
-                            downloaded,
-                            completed_pages,
-                            budget,
                         )
                     except Exception as e:
                         s = downloads_errors.handle_error(e)
@@ -242,12 +236,9 @@ def download_post_pages(target_username, kind, page_limit, media_request_cap=Non
                                 previous_total_index,
                             )
                         )
-                        return downloads_results._post_page_result(
+                        return page_result(
                             s,
                             f"Error consuming {kind} page for {target_username}: {e}",
-                            downloaded,
-                            completed_pages,
-                            budget,
                         )
 
                 candidate = pending_item
@@ -345,12 +336,9 @@ def download_post_pages(target_username, kind, page_limit, media_request_cap=Non
                                 downloads_control.delay("request")
                     if not ok:
                         save_cursor(True)
-                        return downloads_results._post_page_result(
+                        return page_result(
                             downloads_models.status_code.FAILED,
                             f"Failed downloading a {kind} item for @{target_username}",
-                            downloaded,
-                            completed_pages,
-                            budget,
                             download_failed_count=1,
                         )
                 except downloads_models.DownloadStopRequested:
@@ -358,12 +346,9 @@ def download_post_pages(target_username, kind, page_limit, media_request_cap=Non
                 except Exception as e:
                     s = downloads_errors.handle_error(e)
                     save_cursor(True)
-                    return downloads_results._post_page_result(
+                    return page_result(
                         s,
                         f"Error processing {kind} item for {target_username}: {e}",
-                        downloaded,
-                        completed_pages,
-                        budget,
                         download_failed_count=1,
                     )
 
@@ -376,13 +361,10 @@ def download_post_pages(target_username, kind, page_limit, media_request_cap=Non
                     downloads_checkpoints._resume_checkpoint_path(kind)
                 )
                 if checkpoint_available and not save_cursor(False):
-                    return downloads_results._post_page_result(
+                    return page_result(
                         downloads_models.status_code.FAILED,
                         f"Completed a {kind} page for @{target_username}, but "
                         "failed to save its page-boundary cursor",
-                        downloaded,
-                        completed_pages,
-                        budget,
                     )
 
             completed_pages += 1
@@ -404,26 +386,20 @@ def download_post_pages(target_username, kind, page_limit, media_request_cap=Non
                 break
 
         downloads_checkpoints._delete_resume_checkpoint(kind, log=True)
-        return downloads_results._post_page_result(
+        return page_result(
             downloads_models.status_code.SUCCESS,
             f"Downloaded {downloaded} new {kind} for @{target_username} "
             f"across {completed_pages} complete page(s)",
-            downloaded,
-            completed_pages,
-            budget,
         )
     except downloads_models.DownloadStopRequested as e:
         checkpoint_available = iterator is not None and bool(
             downloads_checkpoints._resume_checkpoint_path(kind)
         )
         if checkpoint_available and not save_cursor(replay_current):
-            return downloads_results._post_page_result(
+            return page_result(
                 downloads_models.status_code.FAILED,
                 f"Download stopped for @{target_username} ({kind}), but failed "
                 "to save its resumable cursor",
-                downloaded,
-                completed_pages,
-                budget,
             )
         e.downloaded_count = downloaded
         e.scope_completed_count = completed_pages
@@ -437,7 +413,7 @@ def download_posts(
     target_username, kind, *, patrol_page_limit, patrol_resume_task_id=None
 ):
     """Patrol scan of posts-like media; ordinary tasks use download_post_pages()."""
-    page_limit = downloads_results._positive_limit(patrol_page_limit)
+    page_limit = _positive_page_limit(patrol_page_limit)
     promoted = False
     checked_pages = 0
     replay_current = False

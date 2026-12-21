@@ -81,7 +81,7 @@ def make_queue_target():
         current_queue_index=0,
         queue_running=True,
         queue_paused=True,
-        queue_started=2,
+        _last_download_task=active["task"],
         queue_completed=0,
         _download_stop_reason=None,
         _queue_handoff_target_id=None,
@@ -127,6 +127,8 @@ def make_queue_target():
         "_cancel_queue_handoff",
         "_start_queue_handoff_target",
         "_restore_deferred_tasks",
+        "_finish_download_queue",
+        "_notify_download_summary",
     ):
         setattr(target, name, MethodType(getattr(ui_main_window.GUI, name), target))
     return target, active, pending

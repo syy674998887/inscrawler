@@ -21,20 +21,16 @@ import inscrawler.instagram.session as instagram_session
 
 def download_highlights(
     target_username,
-    limit,
     *,
     patrol_mode=False,
-    scope_unit="item",
     media_request_cap=None,
 ):
     patrol_mode = bool(patrol_mode)
-    full_scope = not patrol_mode and scope_unit == "full"
-    complete_scope = patrol_mode or full_scope
-    budget = downloads_models._MediaRequestBudget(
-        media_request_cap if full_scope else None
+    budget = (
+        None if patrol_mode else downloads_models._MediaRequestBudget(media_request_cap)
     )
-    downloaded = found = checked = already_downloaded = updates_found = 0
-    download_failed = full_item_count = 0
+    downloaded = checked = already_downloaded = updates_found = 0
+    download_failed = 0
     L = instagram_session.get_loader()
     if L is None:
         result = downloads_errors._err_for_unavailable_client(
@@ -44,8 +40,6 @@ def download_highlights(
             result["status"],
             result["message"],
             patrol_mode=patrol_mode,
-            scope_completed_count=0 if full_scope else None,
-            media_request_count=budget.used if full_scope else None,
             blocking_failure=result.get("blocking_failure", False),
         )
 
@@ -56,8 +50,6 @@ def download_highlights(
                 downloads_models.status_code.USER_NOT_FOUND,
                 f"User @{target_username} does not exist",
                 patrol_mode=patrol_mode,
-                scope_completed_count=0 if full_scope else None,
-                media_request_count=budget.used if full_scope else None,
             )
 
         accessible = instagram_profile._ensure_accessible(L, profile)
@@ -66,8 +58,6 @@ def download_highlights(
                 accessible,
                 f"Cannot access @{target_username} ({accessible})",
                 patrol_mode=patrol_mode,
-                scope_completed_count=0 if full_scope else None,
-                media_request_count=budget.used if full_scope else None,
             )
 
         downloads_avatar.sync_profile_picture_best_effort(L, profile, target_username)
@@ -89,40 +79,11 @@ def download_highlights(
                 s,
                 f"Error fetching highlights for {target_username}: {e}",
                 patrol_mode=patrol_mode,
-                scope_completed_count=0 if full_scope else None,
-                media_request_count=budget.used if full_scope else None,
-            )
-
-        if not highlights:
-            if full_scope:
-                downloads_events._emit_scope_completed(
-                    {
-                        "scope_unit": "full",
-                        "download_category": "highlights",
-                        "item_count": 0,
-                        "scope_completed_count": 1,
-                    }
-                )
-            message = (
-                downloads_results._patrol_content_message(
-                    target_username, "highlights", 0, 0, 0, 0
-                )
-                if patrol_mode
-                else f"No highlights found for {target_username}"
-            )
-            return downloads_results._content_result(
-                downloads_models.status_code.SUCCESS,
-                message,
-                patrol_mode=patrol_mode,
-                scope_completed_count=1 if full_scope else None,
-                media_request_count=budget.used if full_scope else None,
             )
 
         fetch_error = None
         for highlight_index, h in enumerate(highlights):
             downloads_control.wait_if_paused()
-            if not complete_scope and found >= limit:
-                break
             title = (h.title or f"highlight_{h.unique_id}").strip()
             folder_name = downloads_files.clean_filename(title)
             # Windows limits a single directory name to 255 UTF-16 code units.
@@ -146,7 +107,7 @@ def download_highlights(
                     except downloads_models.DownloadStopRequested:
                         raise
                     except Exception as e:
-                        # In 4.16, each fresh Highlight caches Web _items before
+                        # In 4.16.1, each fresh Highlight caches Web _items before
                         # fetching its iPhone reel. We consume it once here;
                         # failures before that boundary are still Web errors.
                         if (
@@ -171,16 +132,11 @@ def download_highlights(
 
             for item_index, item in enumerate(items):
                 downloads_control.wait_if_paused()
-                if not complete_scope and found >= limit:
-                    break
-                if full_scope:
-                    full_item_count += 1
-                if patrol_mode:
-                    checked += 1
+                checked += 1
                 downloads_events.emit_content_phase_status("highlights", "prepare")
                 paths = downloads_files.generate_filenames_storyitem(item, folder)
                 if not paths:
-                    if full_scope:
+                    if not patrol_mode:
                         download_failed += 1
                         fetch_error = (
                             downloads_models.status_code.FAILED,
@@ -192,22 +148,6 @@ def download_highlights(
                     if patrol_mode:
                         already_downloaded += 1
                     continue
-                if full_scope and not budget.can_fit(len(paths)):
-                    message = (
-                        f"Download limit cannot fit the next highlight item "
-                        f"for @{target_username} "
-                        f"({len(paths)} file request(s) needed)"
-                    )
-                    diagnostics_console.print(message)
-                    return downloads_results._content_result(
-                        downloads_models.status_code.SUCCESS,
-                        message,
-                        downloaded,
-                        download_failed_count=download_failed,
-                        scope_completed_count=0,
-                        media_request_count=budget.used,
-                        completion_reason="media_request_cap",
-                    )
                 if patrol_mode:
                     updates_found += 1
                 downloads_control.wait_if_paused()
@@ -221,7 +161,7 @@ def download_highlights(
                             item,
                             paths,
                             download_category="highlights",
-                            request_budget=budget if full_scope else None,
+                            request_budget=budget,
                         ):
                             downloaded += 1
                             downloads_events._emit_item_completed(
@@ -231,12 +171,11 @@ def download_highlights(
                             )
                         else:
                             download_failed += 1
-                            if full_scope:
+                            if not patrol_mode:
                                 fetch_error = (
                                     downloads_models.status_code.FAILED,
                                     f"Failed downloading an item for '{h.title}'",
                                 )
-                                break
                     except downloads_models.DownloadStopRequested:
                         raise
                     except Exception as e:
@@ -249,20 +188,28 @@ def download_highlights(
                         diagnostics_console.print(
                             f"Highlights download aborted by {type(e).__name__}: {e}"
                         )
-                        break
-                    finally:
-                        is_final_full_item = (
-                            full_scope
-                            and highlight_index == len(highlights) - 1
-                            and item_index == len(items) - 1
-                        )
+
+                    if (
+                        patrol_mode
+                        or item_index + 1 < len(items)
+                        or highlight_index + 1 < len(highlights)
+                    ):
+                        if (
+                            fetch_error is None
+                            and budget is not None
+                            and budget.exhausted
+                        ):
+                            return downloads_results._media_cap_result(
+                                target_username, downloaded, budget
+                            )
                         if (
                             fetch_error is None
                             or fetch_error[0]
                             != downloads_models.status_code.RATE_LIMITED
-                        ) and not is_final_full_item:
+                        ):
                             downloads_control.delay("request")
-                found += 1
+                if fetch_error is not None:
+                    break
             if fetch_error is not None:
                 break
 
@@ -276,21 +223,11 @@ def download_highlights(
                 already_downloaded_count=already_downloaded,
                 updates_found_count=updates_found,
                 download_failed_count=download_failed,
-                scope_completed_count=0 if full_scope else None,
-                media_request_count=budget.used if full_scope else None,
+                budget=budget,
             )
 
-        if full_scope and download_failed == 0:
-            downloads_events._emit_scope_completed(
-                {
-                    "scope_unit": "full",
-                    "download_category": "highlights",
-                    "item_count": full_item_count,
-                    "scope_completed_count": 1,
-                }
-            )
-        message = (
-            downloads_results._patrol_content_message(
+        if patrol_mode:
+            message = downloads_results._patrol_content_message(
                 target_username,
                 "highlights",
                 checked,
@@ -299,11 +236,20 @@ def download_highlights(
                 downloaded,
                 download_failed,
             )
-            if patrol_mode
-            else f"Downloaded {downloaded} new highlight items for @{target_username}"
-        )
-        if download_failed and not patrol_mode:
-            message += f" ({download_failed} failed)"
+        else:
+            downloads_events._emit_scope_completed(
+                {
+                    "scope_unit": "full",
+                    "download_category": "highlights",
+                    "item_count": checked,
+                    "scope_completed_count": 1,
+                }
+            )
+            message = (
+                f"Downloaded {downloaded} new highlight items for @{target_username}"
+                if highlights
+                else f"No highlights found for {target_username}"
+            )
         return downloads_results._content_result(
             downloads_models.status_code.FAILED
             if download_failed
@@ -315,12 +261,8 @@ def download_highlights(
             already_downloaded_count=already_downloaded,
             updates_found_count=updates_found,
             download_failed_count=download_failed,
-            scope_completed_count=(
-                1
-                if full_scope and download_failed == 0
-                else (0 if full_scope else None)
-            ),
-            media_request_count=budget.used if full_scope else None,
+            scope_completed_count=1,
+            budget=budget,
         )
     except downloads_models.DownloadStopRequested as e:
         if patrol_mode:
@@ -335,9 +277,8 @@ def download_highlights(
                 download_failed_count=download_failed,
             )
         e.downloaded_count = downloaded
-        if full_scope:
-            e.scope_completed_count = 0
-            e.media_request_count = budget.used
+        e.scope_completed_count = 0
+        e.media_request_count = budget.used
         raise
     finally:
         downloads_events.emit_download_status("idle")

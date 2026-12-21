@@ -70,12 +70,11 @@ def check_first_launch(application: Path, profile: Path) -> None:
     env.update(LOCALAPPDATA=str(profile), QT_QPA_PLATFORM="offscreen")
     home = profile / "inscrawler"
     ready_files = (home / ".env", home / "cache" / "preview.json")
-    with subprocess.Popen(
-        [str(application / "inscrawler.exe")],
-        cwd=profile.parent,
-        env=env,
-        creationflags=subprocess.CREATE_NO_WINDOW,
-    ) as process:
+    command = [str(application / "inscrawler.exe")]
+    launch = dict(
+        cwd=profile.parent, env=env, creationflags=subprocess.CREATE_NO_WINDOW
+    )
+    with subprocess.Popen(command, **launch) as process:
         try:
             deadline = time.monotonic() + 30
             while time.monotonic() < deadline:
@@ -84,6 +83,10 @@ def check_first_launch(application: Path, profile: Path) -> None:
                         f"GUI exited during startup: {process.returncode}"
                     )
                 if all(path.is_file() for path in ready_files):
+                    # A second launch must exit and leave the original GUI running.
+                    subprocess.run(command, **launch, check=True, timeout=15)
+                    if process.poll() is not None:
+                        raise RuntimeError("First GUI exited during duplicate launch")
                     return
                 time.sleep(0.2)
             raise RuntimeError("GUI did not initialize its settings and preview cache")
@@ -155,7 +158,9 @@ def main() -> None:
         if sys.platform != "win32":
             parser.error("--install requires Windows")
         check_install(installer, version)
-        print(f"{installer.name}: install, first launch and uninstall verified")
+        print(
+            f"{installer.name}: install, first launch, duplicate launch and uninstall verified"
+        )
     else:
         print(f"{installer.name}: Windows x64 executable verified")
 

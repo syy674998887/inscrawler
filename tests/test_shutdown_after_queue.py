@@ -15,7 +15,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import threading
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QCoreApplication, QEvent, Qt
 from PySide6.QtGui import QFont, QPalette
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog
@@ -23,6 +23,7 @@ from PySide6.QtWidgets import QApplication, QDialog
 import inscrawler.downloads.control as downloads_control
 import inscrawler.downloads.models as downloads_models
 import inscrawler.notifications.service as notifications_service
+import inscrawler.tasks.repository as tasks_repository
 import inscrawler.ui.console as ui_console
 import inscrawler.ui.constants as ui_constants
 import inscrawler.ui.controllers.desktop as ui_controllers_desktop
@@ -161,7 +162,7 @@ class ShutdownAfterQueueHookTests(unittest.TestCase):
             _force_exit=False,
             _console_capture_bridge=None,
             flush_preview_history=Mock(),
-            save_tasks=Mock(),
+            save_tasks=Mock(return_value=True),
             ui_language="en",
             shutdown_after_queue_check=None,
             tr=lambda key, **kwargs: (
@@ -435,6 +436,7 @@ class ShutdownAfterQueueQueueEndTests(unittest.TestCase):
             _finish_active_patrol_task=Mock(),
             _first_runnable_index=Mock(return_value=None),
             start_task_by_index=Mock(),
+            _notify_download_summary=Mock(),
             _finalize_queue_run=Mock(),
             update_api_status=Mock(),
             update_download_status=Mock(),
@@ -593,6 +595,7 @@ class ShutdownAfterQueueGuiTests(unittest.TestCase):
             self.window.hide()
             self.window.deleteLater()
         self.app.processEvents()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         ui_console._console_log_callback = None
         for patcher in reversed(self.patchers):
             patcher.stop()
@@ -726,6 +729,58 @@ class ShutdownAfterQueueGuiTests(unittest.TestCase):
         run.assert_called_once_with(["shutdown", "/s", "/f", "/t", "0"])
         self.assertEqual(countdown_state_seen_by_command, [None])
         self.assertIsNone(window._shutdown_countdown_dialog)
+
+    def test_partial_save_keeps_other_tasks_and_cancels_shutdown(self):
+        window = self.window
+        first = task_entry("aaaaaaaaaaaa", "completed")
+        second = task_entry("bbbbbbbbbbbb", "pending")
+        window.queue_items = [first, second]
+        write_record = tasks_repository.write_record
+
+        def fail_first(path, data):
+            if data["task"]["task_id"] == first["task"]["task_id"]:
+                raise OSError("simulated write failure")
+            write_record(path, data)
+
+        with (
+            patch.object(
+                window, "_ensure_system_shutdown_supported", return_value=True
+            ),
+            patch.object(tasks_repository, "write_record", side_effect=fail_first),
+            patch.object(ui_console, "print") as log,
+            patch.object(ui_platform, "_run_system_shutdown_command") as run,
+            patch.object(window, "_show_message_box") as show_error,
+        ):
+            self.assertFalse(window._request_system_shutdown_now())
+
+        run.assert_not_called()
+        show_error.assert_called_once()
+        self.assertEqual(
+            show_error.call_args.args[2], window.tr("shutdown_save_failed")
+        )
+        messages = [call.args[0] for call in log.call_args_list]
+        self.assertTrue(any("simulated write failure" in line for line in messages))
+        self.assertFalse(any("Task list saved" in line for line in messages))
+        self.assertTrue(
+            os.path.isfile(window._task_file_path(second["task"]["task_id"]))
+        )
+        self.assertTrue(window.save_tasks())
+
+    def test_missing_task_directory_cancels_shutdown_if_creation_fails(self):
+        with (
+            patch.object(
+                self.window, "_ensure_system_shutdown_supported", return_value=True
+            ),
+            patch.object(app_paths, "TASKS_DIR", self.env_path),
+            patch.object(ui_platform, "_run_system_shutdown_command") as run,
+            patch.object(self.window, "_show_message_box") as show_error,
+        ):
+            with open(self.env_path, "w", encoding="utf-8"):
+                pass
+            self.assertFalse(self.window._request_system_shutdown_now())
+
+        run.assert_not_called()
+        show_error.assert_called_once()
 
     def test_pending_task_logs_and_preview_history_are_saved_before_forced_shutdown(
         self,

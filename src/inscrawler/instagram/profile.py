@@ -10,6 +10,7 @@ from instaloader import (
 from instaloader.exceptions import (
     AbortDownloadException,
     ConnectionException,
+    LoginRequiredException,
     ProfileNotExistsException,
     QueryReturnedNotFoundException,
 )
@@ -23,11 +24,13 @@ import inscrawler.instagram.hotfixes as instagram_hotfixes
 
 
 def _load_logged_in_metadata(context: InstaloaderContext, profile: Profile) -> None:
-    """Use 4.16's Profile data contract through T5's corrected endpoint.
+    """Use the logged-in Profile query from Instaloader 4.16.1.
 
-    Called under the API lock after validating the public page. Keep the query,
-    normalization and private state aligned with the pinned upstream version.
+    Profile._obtain_metadata() also tries TopSearch on a 404 or KeyError.
+    Make the same single query directly to preserve the original failure.
     """
+    if not context.is_logged_in:
+        raise LoginRequiredException("Login required to read Profile metadata.")
     user_id = profile._node.get("id") or profile._node.get("pk")
     variables = {
         "id": str(user_id),
@@ -38,7 +41,8 @@ def _load_logged_in_metadata(context: InstaloaderContext, profile: Profile) -> N
         "__relay_internal__pv__PolarisWebSchoolsEnabledrelayprovider": False,
         "enable_integrity_filters": True,
     }
-    data = instagram_hotfixes.query_profile_metadata(context, variables)
+    instagram_hotfixes.ensure_web_api_tokens(context)
+    data = context.doc_id_graphql_query("27937681195819736", variables, web_api=True)
     if data is None:
         raise QueryReturnedNotFoundException("GraphQL query returned None")
     user_data = data.get("data", {}).get("user")
@@ -59,13 +63,13 @@ def resolve_profile(L: Instaloader, username: str):
             context = L.context
             diagnostics_risk._risk_api("profile_page")
             try:
-                # In pinned 4.16 this reads the public page's embedded user,
+                # The pinned version reads the public page's embedded user,
                 # without TopSearch or web_profile_info. Page errors end with
                 # "when accessing https://www.instagram.com/...", so 429 and
                 # Please wait still stop the queue as API limits.
                 profile = Profile.from_username(context, normalized_username)
             except AbortDownloadException as error:
-                # The public page is requested anonymously, yet 4.16 reports
+                # The public page is requested anonymously, yet Instaloader reports
                 # its redirect to the login page as the logged-in session
                 # having been logged out. Keep it an ordinary page failure, as
                 # the bare redirect status was in 4.15.4, so it is neither

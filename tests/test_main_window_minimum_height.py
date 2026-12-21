@@ -12,7 +12,7 @@ import inscrawler.paths as app_paths
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QCoreApplication, QEvent, QTimer
 from PySide6.QtGui import QFont, QPalette
 from PySide6.QtWidgets import QApplication, QLineEdit, QStyle, QStyleOptionGroupBox
 from shiboken6 import isValid
@@ -112,7 +112,9 @@ class MainWindowMinimumHeightTests(unittest.TestCase):
             self.window._image_thumb_extractor.shutdown()
             self.window.hide()
             self.window.deleteLater()
+        # Run pending UI callbacks before deleting the window and restoring styles.
         self.app.processEvents()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         ui_console._console_log_callback = None
         for patcher in reversed(self.patchers):
             patcher.stop()
@@ -245,6 +247,19 @@ class MainWindowMinimumHeightTests(unittest.TestCase):
 
         self.assertEqual(self.window.notification.currentText(), "系统通知")
         self.assertEqual(self.window.notification.currentData(), "system")
+
+    def test_download_limit_defaults_to_one_for_all_media_types(self):
+        window = self.window
+        self.assertIsNone(window.build_task_from_ui("alice")["media_request_cap"])
+        window.set_media_request_cap_enabled(True, persist=False)
+        for index in range(window.type.count()):
+            window.type.setCurrentIndex(index)
+            with self.subTest(media_type=window.type.currentText()):
+                task = window.build_task_from_ui("alice")
+                self.assertEqual(task["media_request_cap"], 1)
+
+        window.media_request_cap_spin.setValue(7)
+        self.assertEqual(window.build_task_from_ui("alice")["media_request_cap"], 7)
 
     def test_download_preview_visibility_is_loaded(self):
         with (

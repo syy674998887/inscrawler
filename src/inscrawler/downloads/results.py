@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inscrawler.diagnostics.console as diagnostics_console
 import inscrawler.downloads.models as downloads_models
 
 
@@ -15,9 +16,8 @@ def _content_result(
     already_downloaded_count=0,
     updates_found_count=0,
     download_failed_count=0,
-    scope_completed_count=None,
-    media_request_count=None,
-    stop_reason=None,
+    scope_completed_count=0,
+    budget=None,
     completion_reason=None,
     blocking_failure=False,
 ):
@@ -25,6 +25,7 @@ def _content_result(
         "status": status,
         "message": message,
         "downloaded_count": downloaded_count,
+        "download_failed_count": download_failed_count,
     }
     if patrol_mode:
         unresolved_count = max(
@@ -37,7 +38,6 @@ def _content_result(
                 "already_downloaded_count": already_downloaded_count,
                 "updates_found_count": updates_found_count,
                 "unresolved_count": unresolved_count,
-                "download_failed_count": download_failed_count,
                 "no_updates_confirmed": (
                     status == downloads_models.status_code.SUCCESS
                     and updates_found_count == 0
@@ -45,19 +45,28 @@ def _content_result(
                 ),
             }
         )
-    if scope_completed_count is not None:
-        result["scope_completed_count"] = max(0, int(scope_completed_count))
-    if not patrol_mode and (scope_completed_count is not None or download_failed_count):
-        result["download_failed_count"] = max(0, int(download_failed_count))
-    if media_request_count is not None:
-        result["media_request_count"] = max(0, int(media_request_count))
-    if stop_reason:
-        result["stop_reason"] = str(stop_reason)
+    else:
+        result["scope_completed_count"] = scope_completed_count
+        result["media_request_count"] = budget.used if budget is not None else 0
     if completion_reason:
-        result["completion_reason"] = str(completion_reason)
+        result["completion_reason"] = completion_reason
     if blocking_failure:
         result["blocking_failure"] = True
     return result
+
+
+def _media_cap_result(target_username, downloaded, budget):
+    message = (
+        f"Download limit reached for @{target_username} ({budget.used}/{budget.limit})"
+    )
+    diagnostics_console.print(message)
+    return _content_result(
+        downloads_models.status_code.SUCCESS,
+        message,
+        downloaded,
+        budget=budget,
+        completion_reason="media_request_cap",
+    )
 
 
 def _patrol_content_message(
@@ -88,39 +97,3 @@ def _patrol_content_message(
         f"found {updates_found_count} update(s), downloaded {downloaded_count}, "
         f"failed {download_failed_count}"
     )
-
-
-def _positive_limit(value, default=1):
-    try:
-        return max(1, int(value))
-    except (TypeError, ValueError):
-        return max(1, int(default))
-
-
-def _post_page_result(
-    status,
-    message,
-    downloaded,
-    completed_pages,
-    budget,
-    *,
-    stop_reason=None,
-    completion_reason=None,
-    download_failed_count=0,
-    blocking_failure=False,
-):
-    result = {
-        "status": status,
-        "message": message,
-        "downloaded_count": downloaded,
-        "scope_completed_count": completed_pages,
-        "media_request_count": budget.used,
-        "download_failed_count": download_failed_count,
-    }
-    if stop_reason:
-        result["stop_reason"] = stop_reason
-    if completion_reason:
-        result["completion_reason"] = completion_reason
-    if blocking_failure:
-        result["blocking_failure"] = True
-    return result

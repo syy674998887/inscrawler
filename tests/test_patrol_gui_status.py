@@ -551,6 +551,7 @@ class PatrolParentStatusTests(unittest.TestCase):
                         _move_entry_to_queue_tail=Mock(),
                         _first_runnable_index=Mock(return_value=next_index),
                         start_task_by_index=Mock(),
+                        _notify_download_summary=Mock(),
                         _finalize_queue_run=Mock(),
                         _maybe_request_shutdown_after_queue=Mock(),
                         update_api_status=Mock(),

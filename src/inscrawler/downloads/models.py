@@ -64,16 +64,6 @@ class _MediaRequestBudget:
         self.used = 0
 
     @property
-    def enabled(self):
-        return self.limit is not None
-
-    @property
-    def remaining(self):
-        if self.limit is None:
-            return None
-        return max(0, self.limit - self.used)
-
-    @property
     def exhausted(self):
         return self.limit is not None and self.used >= self.limit
 

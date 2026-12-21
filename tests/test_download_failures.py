@@ -208,8 +208,8 @@ class SerialFailurePropagationTests(unittest.TestCase):
     def test_iphone_collection_rate_wait_preserves_stop(self):
         wait_if_paused = downloads_control.wait_if_paused
         for category in ("stories", "highlights"):
-            for scope in ("item", "full"):
-                with self.subTest(category=category, scope=scope):
+            for patrol_mode in (False, True):
+                with self.subTest(category=category, patrol_mode=patrol_mode):
                     downloads_control.clear_stop_request()
                     context = Mock(iphone_support=True, is_logged_in=True)
                     context.get_iphone_json.side_effect = self._stop_during_rate_wait
@@ -244,11 +244,20 @@ class SerialFailurePropagationTests(unittest.TestCase):
                                 True,
                             )
                         )
-                        with self.assertRaises(
-                            downloads_models.DownloadStopRequested
-                        ) as caught:
-                            download("alice", 1, scope_unit=scope)
-                    self.assertEqual(caught.exception.downloaded_count, 0)
+                        if patrol_mode:
+                            result = download("alice", patrol_mode=True)
+                            self.assertEqual(
+                                result["status"], downloads_models.status_code.STOPPED
+                            )
+                            self.assertEqual(result["downloaded_count"], 0)
+                        else:
+                            with self.assertRaises(
+                                downloads_models.DownloadStopRequested
+                            ) as caught:
+                                download("alice")
+                            self.assertEqual(caught.exception.downloaded_count, 0)
+                            self.assertEqual(caught.exception.scope_completed_count, 0)
+                            self.assertEqual(caught.exception.media_request_count, 0)
                     context.get_iphone_json.assert_called_once()
 
     def test_iphone_media_rate_wait_preserves_stop(self):
@@ -422,7 +431,7 @@ class SerialFailurePropagationTests(unittest.TestCase):
                     return_value=False,
                 )
             )
-            result = downloads_stories.download_stories("alice", 1)
+            result = downloads_stories.download_stories("alice")
 
         self.assertEqual(result["status"], downloads_models.status_code.FAILED)
         self.assertEqual(result["downloaded_count"], 0)
@@ -453,7 +462,7 @@ class SerialFailurePropagationTests(unittest.TestCase):
                     side_effect=TooManyRequestsException("429 Too Many Requests"),
                 )
             )
-            result = downloads_stories.download_stories("alice", 1, scope_unit="full")
+            result = downloads_stories.download_stories("alice")
 
         self.assertEqual(result["status"], downloads_models.status_code.RATE_LIMITED)
         self.assertEqual(delay_mock.call_args_list, [call("request")])
@@ -529,7 +538,7 @@ class SerialFailurePropagationTests(unittest.TestCase):
                             )
                         )
                         result = downloads_highlights.download_highlights(
-                            "alice", 1, scope_unit="full", patrol_mode=patrol_mode
+                            "alice", patrol_mode=patrol_mode
                         )
                     self.assertEqual(result["status"], expected)
                     self.assertEqual(result["downloaded_count"], 0)
@@ -567,7 +576,7 @@ class SerialFailurePropagationTests(unittest.TestCase):
                     return_value=False,
                 )
             )
-            result = downloads_highlights.download_highlights("alice", 1)
+            result = downloads_highlights.download_highlights("alice")
 
         self.assertEqual(result["status"], downloads_models.status_code.FAILED)
         self.assertEqual(result["downloaded_count"], 0)
@@ -603,9 +612,7 @@ class SerialFailurePropagationTests(unittest.TestCase):
                     side_effect=TooManyRequestsException("429 Too Many Requests"),
                 )
             )
-            result = downloads_highlights.download_highlights(
-                "alice", 1, scope_unit="full"
-            )
+            result = downloads_highlights.download_highlights("alice")
 
         self.assertEqual(result["status"], downloads_models.status_code.RATE_LIMITED)
         self.assertEqual(

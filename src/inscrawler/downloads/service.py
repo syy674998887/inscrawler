@@ -136,9 +136,6 @@ def _download_user_content_impl(
             "message": "Target username is required",
         }
 
-    if limit is None or limit <= 0:
-        limit = 1
-
     try:
         downloads_control.wait_if_paused()
 
@@ -152,9 +149,8 @@ def _download_user_content_impl(
                     f"{download_media_type} requires scope_unit='{expected_scope}'"
                 ),
             }
-        normalized_scope = expected_scope
 
-        if download_media_type in ("posts", "reels", "tagged"):
+        if post_like:
             result = downloads_posts.download_post_pages(
                 target_username,
                 download_media_type,
@@ -164,15 +160,11 @@ def _download_user_content_impl(
         elif download_media_type == "stories":
             result = downloads_stories.download_stories(
                 target_username,
-                limit,
-                scope_unit=normalized_scope,
                 media_request_cap=media_request_cap,
             )
         elif download_media_type == "highlights":
             result = downloads_highlights.download_highlights(
                 target_username,
-                limit,
-                scope_unit=normalized_scope,
                 media_request_cap=media_request_cap,
             )
         else:

@@ -21,7 +21,7 @@ class TaskStoreController:
     def _next_queue_order(self):
         return tasks_repository.next_queue_order(self.queue_items)
 
-    def save_task(self, entry):
+    def save_task(self, entry) -> bool:
         """保存单个任务到 tasks/ 文件夹"""
         try:
             if tasks_schema._uses_queue_order(entry["task"], entry.get("status")):
@@ -34,16 +34,24 @@ class TaskStoreController:
             )
         except Exception as e:
             ui_console.print(f"Failed to save task: {e}")
+            return False
+        return True
 
-    def save_tasks(self):
-        """保存所有任务到 tasks/ 文件夹（每任务一个文件）"""
+    def save_tasks(self) -> bool:
+        """逐个保存任务。单个任务写入失败时仍尝试保存其余任务。"""
         try:
             os.makedirs(app_paths.TASKS_DIR, exist_ok=True)
-            for entry in self.queue_items:
-                self.save_task(entry)
-            ui_console.print(f"Task list saved ({len(self.queue_items)} items)")
+            failed = sum(1 for entry in self.queue_items if not self.save_task(entry))
         except Exception as e:
             ui_console.print(f"Failed to save task list: {e}")
+            return False
+        if failed:
+            ui_console.print(
+                f"Failed to save {failed} of {len(self.queue_items)} tasks"
+            )
+            return False
+        ui_console.print(f"Task list saved ({len(self.queue_items)} items)")
+        return True
 
     def delete_task_file(self, entry):
         """删除单个任务文件"""

@@ -4,4 +4,4 @@ included in this directory.
 
 Qt source archives: https://download.qt.io/official_releases/qt/
 Qt for Python sources: https://code.qt.io/cgit/pyside/pyside-setup.git/
-License texts: https://github.com/qt/qtbase/tree/v6.11.0/LICENSES
+License texts: https://github.com/qt/qtbase/tree/v6.12.1/LICENSES

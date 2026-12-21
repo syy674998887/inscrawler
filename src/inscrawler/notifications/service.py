@@ -11,21 +11,23 @@ import inscrawler.diagnostics.console as diagnostics_console
 import inscrawler.downloads.runtime as downloads_runtime
 
 
-def notify(message, *, background=False):
+def notify(message, *, background=False, task=None):
     # Capture recipients before dispatch: the GUI may start another task while
     # a background notification is still waiting to run.
     runtime = downloads_runtime.runtime
-    if runtime.notification_type == "system":
+    if task is None:
+        channel, webhook = runtime.notification_type, runtime.webhook
+        token, chat_id = runtime.telegram_bot_token, runtime.telegram_chat_id
+    else:
+        channel, webhook = task["notification"], task.get("webhook")
+        token, chat_id = task.get("telegram_bot_token"), task.get("telegram_chat_id")
+
+    if channel == "system":
         send = partial(_notify_system, message, runtime.system_notification_callback)
-    elif runtime.notification_type == "discord":
-        send = partial(_notify_discord, message, runtime.webhook)
-    elif runtime.notification_type == "telegram":
-        send = partial(
-            _notify_telegram,
-            message,
-            runtime.telegram_bot_token,
-            runtime.telegram_chat_id,
-        )
+    elif channel == "discord":
+        send = partial(_notify_discord, message, webhook)
+    elif channel == "telegram":
+        send = partial(_notify_telegram, message, token, chat_id)
     else:
         return None
 

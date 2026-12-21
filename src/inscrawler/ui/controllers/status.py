@@ -4,10 +4,22 @@ from __future__ import annotations
 
 import os
 
+import inscrawler.diagnostics.risk as diagnostics_risk
 import inscrawler.downloads.models as downloads_models
 import inscrawler.ui.console as ui_console
 import inscrawler.ui.qt as ui_qt
 import inscrawler.ui.widgets.pipeline as ui_widgets_pipeline
+
+
+def _authorization_notice(translate, error):
+    # A rejected query can return feedback_required even after login succeeds.
+    incident = diagnostics_risk._risk_incident_kind(None, error)
+    status = "feedback_required" if incident == "feedback_required" else "auth_required"
+    return (
+        status,
+        translate(f"dialog_{status}_title"),
+        translate(f"{status}_message", error=error),
+    )
 
 
 class StatusController:
@@ -145,12 +157,12 @@ class StatusController:
             self._finish_task_console_capture(task_id)
 
     def download_authorization_required(self, error_msg):
-        """身份验证失败时暂停队列，等待人工处理"""
+        """身份验证或 Instagram 拒绝请求时暂停队列，等待人工处理。"""
         task_id = self._active_console_task_id()
-        full_message = self.tr("auth_required_message", error=error_msg)
+        status, title, full_message = _authorization_notice(self.tr, error_msg)
         try:
             ui_console.print(full_message)
-            self.update_api_status("auth_required")
+            self.update_api_status(status)
             self.handle_task_complete(
                 success=False, error_msg=full_message, blocking_failure=True
             )
@@ -158,11 +170,7 @@ class StatusController:
             self._finish_task_console_capture(task_id)
         if self._safe_exit_in_progress:
             return
-        self._show_message_box(
-            ui_qt.QMessageBox.Icon.Critical,
-            self.tr("dialog_auth_required_title"),
-            full_message,
-        )
+        self._show_message_box(ui_qt.QMessageBox.Icon.Critical, title, full_message)
 
     def download_rate_limited(self, error_msg):
         """Instagram API 明确暂时限制访问时立即停止本轮队列。"""

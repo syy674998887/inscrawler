@@ -19,7 +19,7 @@ from requests.cookies import RequestsCookieJar
 
 import inscrawler.downloads.control as downloads_control
 
-_SUPPORTED_VERSION = "4.16"
+_SUPPORTED_VERSION = "4.16.1"
 _STORIES_DOC_ID = "29170422829314651"
 
 
@@ -41,12 +41,14 @@ def _user_id(value):
 
 
 def _test_login_current_user(context):
-    """TEMPORARY(T3): authenticate, without the rejected legacy login query.
+    """TEMPORARY(T3): verify the identity returned for the active session.
 
     Issue #2792: https://github.com/instaloader/instaloader/issues/2792
     The endpoint is also used by instagrapi's account_info(). Verified against
-    a real cookie session on 2026-10-31. Remove when upstream test_login() has
-    a working authenticated identity check; never return the cached username.
+    a real cookie session on 2026-10-31. In 4.16.1 test_login() checks for a Web
+    token and looks up the ID supplied by the cookie. Keep this check until
+    upstream independently verifies the signed-in ID. Review cookie scoping
+    below before removing it.
     """
     if not context.is_logged_in:
         return None
@@ -84,29 +86,14 @@ def install_login_check(loader):
     loader.context.test_login = MethodType(_test_login_current_user, loader.context)
 
 
-def _ensure_web_api_tokens(context):
+def ensure_web_api_tokens(context):
     """Reuse the session's tokens and keep the gap after a cold homepage load."""
+    _require_supported_version()
     sessionid = context._session.cookies.get_dict().get("sessionid", "")
     if sessionid not in context._web_api_tokens_cache:
         # The caller already waited before this first HTTP request.
         context._web_api_tokens()
         downloads_control.delay("request")
-
-
-def query_profile_metadata(context, variables):
-    """TEMPORARY(T5): send the logged-in Profile query to the web API.
-
-    https://github.com/instaloader/instaloader/pull/2795 at
-    a62f608c621d47f2af9ec069295f5633549a1120 migrates this query from the
-    rejected graphql/query endpoint. Remove after a formal release includes
-    the change, retaining the homepage/request gap and no-TopSearch behavior.
-    The caller owns the API lock, initial delay, and profile access checks.
-    """
-    _require_supported_version()
-    if not context.is_logged_in:
-        raise LoginRequiredException("Login required to read Profile metadata.")
-    _ensure_web_api_tokens(context)
-    return context.doc_id_graphql_query("27937681195819736", variables, web_api=True)
 
 
 def _story_node(media, owner_id):
@@ -159,16 +146,15 @@ def get_target_stories(loader, profile):
     32389cc92c5969fbdfb5a3f4dff38ae6a1c2c54b. Remove when a formal release
     supplies this query, after checking its Story/iPhone cache contract.
 
-    Keep 4.16 Story.get_items() and the project's strict iPhone reel handling:
+    Keep upstream Story.get_items() and the project's strict iPhone reel handling:
     Web data having an iPhone-like shape does not make it native iPhone data.
     The caller must resolve the profile and check access before calling here.
     """
-    _require_supported_version()
     context = loader.context
     if not context.is_logged_in:
         raise LoginRequiredException("Login required to read Stories.")
     owner_id = _user_id(profile.userid)
-    _ensure_web_api_tokens(context)
+    ensure_web_api_tokens(context)
     data = context.doc_id_graphql_query(
         _STORIES_DOC_ID,
         {

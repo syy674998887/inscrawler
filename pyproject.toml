@@ -10,17 +10,17 @@ authors = [{ name = "Untargetable" }]
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
-    "instaloader==4.16",
-    "pyside6>=6.11.0",
-    "requests==2.33.0",
+    "instaloader==4.16.1",
+    "pyside6>=6.12.1",
+    "requests==2.34.2",
 ]
 
 [project.scripts]
 inscrawler = "inscrawler.app:main"
 
 [dependency-groups]
-dev = ["ruff==0.16.6"]
-installer = ["cx-Freeze==8.7.4; sys_platform == 'win32' and python_version == '3.13'"]
+dev = ["ruff==0.17.8"]
+installer = ["cx-Freeze==8.8.0; sys_platform == 'win32' and python_version == '3.13'"]
 
 [[tool.cxfreeze.executables]]
 script = "gui.py"
@@ -42,7 +42,7 @@ select = ["E9", "F", "I"]
 "src/inscrawler/ui/qt.py" = ["F401"]
 
 [tool.hatch.build]
-exclude = ["AGENTS.md"]
+exclude = ["AGENTS.md", "CLAUDE.md", "NEXT.md", "/docs", "/reference", "/preview", "/design/**/*.md"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/inscrawler"]
