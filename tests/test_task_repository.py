@@ -48,7 +48,7 @@ class TaskRepositoryTests(unittest.TestCase):
             self.assertEqual(result[0]["_runtime_queue_order"], 0)
             self.assertNotIn("runtime-only-value", path.read_text(encoding="utf-8"))
             self.assertNotIn("widget", json.loads(path.read_text(encoding="utf-8")))
-            self.assertIn("login_username", entry["task"])
+            self.assertIn("webhook", entry["task"])
 
     def test_invalid_schema_does_not_replace_existing_task(self):
         with tempfile.TemporaryDirectory() as directory:

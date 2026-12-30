@@ -250,6 +250,10 @@ class AlignedComboBox(ui_qt.QComboBox):
         self._arrow_disabled_color = ui_qt.QColor(disabled_color or color)
         self.update()
 
+    def wheelEvent(self, event):
+        # Only the open popup scrolls; a closed box must keep its value.
+        event.ignore()
+
     def mousePressEvent(self, event):
         if (
             event.button() == ui_qt.Qt.MouseButton.LeftButton

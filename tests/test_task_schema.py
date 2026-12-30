@@ -555,19 +555,14 @@ class DownloadLimitTaskTests(unittest.TestCase):
         enabled,
         value=20,
     ):
-        empty = SimpleNamespace(text=lambda: "")
         target = SimpleNamespace(
             type=SimpleNamespace(currentText=lambda: "Posts"),
             scope_limit=SimpleNamespace(value=lambda: 2),
             media_request_cap_enabled=enabled,
             media_request_cap_spin=SimpleNamespace(value=lambda: value),
-            save_path=empty,
+            save_path=SimpleNamespace(text=lambda: ""),
             default_save_path="data",
-            username=empty,
             notification=SimpleNamespace(currentData=lambda: ""),
-            webhook=empty,
-            telegram_bot_token=empty,
-            telegram_chat_id=empty,
         )
         target._current_download_scope_unit = MethodType(
             ui_controllers_forms.FormController._current_download_scope_unit, target

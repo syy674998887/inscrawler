@@ -12,9 +12,16 @@ import inscrawler.paths as app_paths
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QCoreApplication, QEvent, QTimer
-from PySide6.QtGui import QFont, QPalette
-from PySide6.QtWidgets import QApplication, QLineEdit, QStyle, QStyleOptionGroupBox
+from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt, QTimer
+from PySide6.QtGui import QFont, QPalette, QWheelEvent
+from PySide6.QtWidgets import (
+    QAbstractSpinBox,
+    QApplication,
+    QComboBox,
+    QLineEdit,
+    QStyle,
+    QStyleOptionGroupBox,
+)
 from shiboken6 import isValid
 
 import inscrawler.config as config
@@ -22,6 +29,7 @@ import inscrawler.ui.console as ui_console
 import inscrawler.ui.constants as ui_constants
 import inscrawler.ui.controllers.desktop as ui_controllers_desktop
 import inscrawler.ui.controllers.targets as ui_controllers_targets
+import inscrawler.ui.dialogs.settings as ui_dialogs_settings
 import inscrawler.ui.dialogs.targets as ui_dialogs_targets
 import inscrawler.ui.main_window as ui_main_window
 import inscrawler.ui.preferences as ui_preferences
@@ -303,6 +311,48 @@ class MainWindowMinimumHeightTests(unittest.TestCase):
         self.assertTrue(popups)
         self.assertTrue(all(not isValid(popup) for popup in popups))
         self.assertEqual(self.window._combo_boxes, original_combos)
+
+    def test_scrolling_over_a_closed_field_keeps_its_value(self):
+        def scroll(field, delta):
+            center = field.rect().center()
+            QApplication.sendEvent(
+                field,
+                QWheelEvent(
+                    QPointF(center),
+                    QPointF(field.mapToGlobal(center)),
+                    QPoint(),
+                    QPoint(0, delta),
+                    Qt.MouseButton.NoButton,
+                    Qt.KeyboardModifier.NoModifier,
+                    Qt.ScrollPhase.NoScrollPhase,
+                    False,
+                ),
+            )
+
+        self.window.target.addItems(["alice", "bob"])
+        dialog = ui_dialogs_settings.SettingsDialog(self.window)
+        kinds = (QComboBox, QAbstractSpinBox)
+        fields = {
+            name: field
+            for owner in (self.window, dialog)
+            for name, field in vars(owner).items()
+            if isinstance(field, kinds)
+        }
+        # The dialog is a child of the window, so this finds the fields of both.
+        found = [field for kind in kinds for field in self.window.findChildren(kind)]
+        self.assertCountEqual(fields.values(), found)
+
+        with patch.object(self.window, "_write_env_settings") as write:
+            for name, field in fields.items():
+                is_combo = isinstance(field, QComboBox)
+                value = field.currentIndex if is_combo else field.value
+                field.setEnabled(True)
+                before = value()
+                for delta in (-120, 120):
+                    with self.subTest(field=name, delta=delta):
+                        scroll(field, delta)
+                        self.assertEqual(value(), before)
+        write.assert_not_called()
 
     def test_cookie_save_normalizes_pasted_line_breaks(self):
         self.window.session_cookie.setText(

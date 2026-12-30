@@ -216,7 +216,7 @@ wheels = [
 
 [[package]]
 name = "inscrawler"
-version = "1.0"
+version = "1.1"
 source = { editable = "." }
 dependencies = [
     { name = "instaloader" },
@@ -234,7 +234,7 @@ installer = [
 
 [package.metadata]
 requires-dist = [
-    { name = "instaloader", specifier = "==4.16.1" },
+    { name = "instaloader", specifier = "==4.16.2" },
     { name = "pyside6", specifier = ">=6.12.1" },
     { name = "requests", specifier = "==2.34.2" },
 ]
@@ -245,14 +245,14 @@ installer = [{ name = "cx-freeze", marker = "python_full_version == '3.13.*' and
 
 [[package]]
 name = "instaloader"
-version = "4.16.1"
+version = "4.16.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "requests" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/d0/61/c05ba30457c2c125980a8953cc32324087b49f7cc482731afa4e9acecca6/instaloader-4.16.1.tar.gz", hash = "sha256:5613cbe1bf1f24c19c955e3fd063ada9809ec442da76e9b4753bb1bf817d21ac", size = 74752, upload-time = "2026-11-29T16:54:49.887Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/f4/6c/30f98557df18b2d54309682e0619b684749f927575fc8a0ee208c66c619c/instaloader-4.16.2.tar.gz", hash = "sha256:cf1ac032b063a2033a78919ac511bf750d43274150a6f65753d21573704f0886", size = 74956, upload-time = "2026-12-28T21:21:58.687Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/08/f2/5ceb906ede1467d50c19f12170df106437f6ca83154b1cfa3897a993a06e/instaloader-4.16.1-py3-none-any.whl", hash = "sha256:b32f1b0ace9fc0ac78a7e4b75f2f26f440daa89a129ba07e88817bdfb4b3e38e", size = 75823, upload-time = "2026-11-29T16:54:48.818Z" },
+    { url = "https://files.pythonhosted.org/packages/51/3e/98a08c7d0d2feccaa6351f0cdb05b685cf7221864c33b7dfc712a4d0cda5/instaloader-4.16.2-py3-none-any.whl", hash = "sha256:b1ca134c828bc596e74761ecbddf5a33718a47d4d76de7cfd105a2c38664bcc6", size = 75993, upload-time = "2026-12-28T21:21:57.72Z" },
 ]
 
 [[package]]

@@ -107,7 +107,7 @@ def download_highlights(
                     except downloads_models.DownloadStopRequested:
                         raise
                     except Exception as e:
-                        # In 4.16.1, each fresh Highlight caches Web _items before
+                        # In 4.16.2, each fresh Highlight caches Web _items before
                         # fetching its iPhone reel. We consume it once here;
                         # failures before that boundary are still Web errors.
                         if (

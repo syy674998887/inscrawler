@@ -8,6 +8,7 @@ import inscrawler.ui.i18n.text as ui_i18n_text
 import inscrawler.ui.platform as ui_platform
 import inscrawler.ui.qt as ui_qt
 import inscrawler.ui.widgets.combo as ui_widgets_combo
+import inscrawler.ui.widgets.common as ui_widgets_common
 
 
 class SettingsDialog(ui_qt.QDialog):
@@ -77,7 +78,7 @@ class SettingsDialog(ui_qt.QDialog):
         form_layout.addWidget(self.profile_picture_sync_check, 4, 1)
 
         self.preview_count_label = ui_qt.QLabel()
-        self.preview_count_spin = ui_qt.QSpinBox()
+        self.preview_count_spin = ui_widgets_common.WheelSafeSpinBox()
         self.preview_count_spin.setRange(15, 99)
         self.preview_count_spin.setValue(self._window.max_preview_images)
         self.preview_count_spin.setSizePolicy(

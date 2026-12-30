@@ -35,7 +35,7 @@ uv run --no-sync inscrawler
 - 普通任务可开启「下载限制」，数量默认 1，按媒体文件计数。快拍和精选快拍达到上限后立即结束。额度不够下载整个轮播帖时，任务会在该帖前结束。已排队任务保留创建时的设置，自动巡逻不受此限制。
 - 队列可以暂停和继续，拖动待执行的任务即可调整顺序。切换任务或退出应用时，当前文件会先下载完毕。
 - 启用「iPhone 画质」可下载原生 iPhone 画质的媒体。照片可直接预览，视频缩略图需要将 `ffmpeg` 加入 `PATH`。[下载 FFmpeg](https://ffmpeg.org/download.html)
-- 可通过桌面通知、Discord 或 Telegram 接收提醒。队列结束时，按最后执行的普通下载任务的通知设置汇总成功和推迟数量。巡逻下载到新内容时单独通知。
+- 可通过桌面通知、Discord 或 Telegram 接收提醒。每个任务开始时读取通知设置。未填写 Discord 的 Webhook，或 Telegram 的 Token 和 Chat ID 时，不会发送通知。队列结束时，按最后执行的普通下载任务的通知设置汇总成功和推迟数量。巡逻下载到新内容时单独通知。
 - 启用「完成后关机」后，倒计时的 60 秒内可以取消。到期后若任务保存失败，程序会取消本次关机并提示。否则 Windows 会强制关闭应用并关机，未保存的更改可能丢失。
 
 Windows 安装版将配置、登录会话、任务和下载保存在 `%LOCALAPPDATA%\inscrawler`，升级或卸载程序时会保留这些数据。源码版使用项目目录，wheel 安装版使用启动目录。下载文件默认位于数据目录下的 `data/`。启动前设置 `INSCRAWLER_HOME` 可指定其他数据目录。[配置示例](.env.example)
@@ -53,6 +53,6 @@ uv build
 uv run --no-sync python tools/check_distribution.py
 ```
 
-发布时，提交 `pyproject.toml` 中的版本号和更新后的 `uv.lock`，再推送对应标签。GitHub Actions 会测试应用、验证安装和卸载，再将 EXE 安装程序发布到 GitHub Releases。在本地 Windows x64 上构建可运行 `uv run --python 3.13 --locked --group installer python tools/build_windows_installer.py`。
+发布时，提交 `pyproject.toml` 和 `src/inscrawler/__init__.py` 中的版本号，以及更新后的 `uv.lock`，再推送对应标签。GitHub Actions 会测试应用、验证安装和卸载，再将 EXE 安装程序发布到 GitHub Releases。在本地 Windows x64 上构建可运行 `uv run --python 3.13 --locked --group installer python tools/build_windows_installer.py`。
 
 本项目使用 [Instaloader](https://github.com/instaloader/instaloader) 和 [PySide6](https://doc.qt.io/qtforpython-6/)，采用 [MIT 许可证](LICENSE)。

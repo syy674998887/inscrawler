@@ -136,7 +136,6 @@ class TaskQueueQtTests(unittest.TestCase):
         self.assertEqual(sorted(saved), ["A", "A", "B", "B", "B", "P"])
 
     def load_saved_rows(self, directory):
-        text_value = SimpleNamespace(text=lambda: "")
         loaded = []
         batch_states = []
         queue_items = []
@@ -163,11 +162,7 @@ class TaskQueueQtTests(unittest.TestCase):
 
         loader = SimpleNamespace(
             _loading_saved_tasks=False,
-            username=text_value,
-            webhook=text_value,
-            telegram_bot_token=text_value,
-            telegram_chat_id=text_value,
-            save_path=text_value,
+            save_path=SimpleNamespace(text=lambda: ""),
             default_save_path=directory,
             queue_items=queue_items,
             _normalize_task_progress=lambda task: None,

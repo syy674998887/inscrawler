@@ -122,15 +122,7 @@ class TaskStoreController:
                     ):
                         status = "pending"
 
-                    # 运行时字段（save_task 不落盘，每次加载从当前 UI 补齐）
-                    task["login_username"] = self.username.text().strip() or None
-                    task["webhook"] = self.webhook.text().strip() or None
-                    task["telegram_bot_token"] = (
-                        self.telegram_bot_token.text().strip() or None
-                    )
-                    task["telegram_chat_id"] = (
-                        self.telegram_chat_id.text().strip() or None
-                    )
+                    # save_path 不落盘，每次加载从当前 UI 补齐
                     task["save_path"] = (
                         self.save_path.text().strip() or self.default_save_path
                     )

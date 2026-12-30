@@ -91,7 +91,7 @@ class QueueExecutionController:
 
     def _validate_task_start(self, task):
         """Check local login inputs immediately before a queued task starts."""
-        username_text = str(task.get("login_username") or self.username.text()).strip()
+        username_text = self.username.text().strip()
         if not username_text:
             self._show_message_box(
                 ui_qt.QMessageBox.Icon.Warning,
@@ -142,6 +142,8 @@ class QueueExecutionController:
             self.update_download_button_state()
             return False
 
+        # Read at start like the login, so changes also reach queued tasks.
+        task.update(self._notification_settings())
         if tasks_schema._is_auto_patrol_task(task):
             self.queue_running = False
             self.queue_paused = False
@@ -220,9 +222,9 @@ class QueueExecutionController:
         )
         capture_from_streams = self._console_capture_hub is not None
         download_settings = dict(
-            username_input=task.get("login_username")
-            or self.username.text().strip()
-            or None,
+            # Read with the Cookie at start, so a corrected login never mixes
+            # with the username a task was queued under.
+            username_input=self.username.text().strip(),
             session_cookie_input=self.session_cookie.text(),
             notification_input=task["notification"],
             system_notification_callback_input=self.system_notification_requested.emit,

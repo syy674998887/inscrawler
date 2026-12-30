@@ -24,7 +24,7 @@ import inscrawler.instagram.hotfixes as instagram_hotfixes
 
 
 def _load_logged_in_metadata(context: InstaloaderContext, profile: Profile) -> None:
-    """Use the logged-in Profile query from Instaloader 4.16.1.
+    """Use the logged-in Profile query from Instaloader 4.16.2.
 
     Profile._obtain_metadata() also tries TopSearch on a 404 or KeyError.
     Make the same single query directly to preserve the original failure.

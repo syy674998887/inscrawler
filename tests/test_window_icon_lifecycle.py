@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import os
 import tempfile
+import tomllib
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -158,8 +160,11 @@ class SecondaryWindowIconTests(unittest.TestCase):
     def test_about_dialog_shows_release_version_and_repository(self):
         dialog = ui_dialogs_about.AboutDialog(self.window)
         self.dialogs.append(dialog)
+        # The release workflow checks the tag against the same project version.
+        project_file = Path(__file__).resolve().parents[1] / "pyproject.toml"
+        project = tomllib.loads(project_file.read_text(encoding="utf-8"))["project"]
 
-        self.assertEqual(dialog.version_value.text(), "V 1.0")
+        self.assertEqual(dialog.version_value.text(), f"V {project['version']}")
         self.assertIn(
             'href="https://github.com/syy674998887/inscrawler"',
             dialog.github_value.text(),

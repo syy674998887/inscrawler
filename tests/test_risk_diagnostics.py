@@ -62,7 +62,7 @@ class RiskDiagnosticsTests(unittest.TestCase):
 
         serialized, payload = self._risk_payload(output)
         self.assertEqual(result["status"], downloads_models.status_code.SUCCESS)
-        self.assertEqual(payload["v"], "RC-18")
+        self.assertEqual(payload["v"], "RC-19")
         self.assertEqual(payload["run"], "run1234")
         self.assertEqual(payload["media"], "stories")
         self.assertEqual(payload["status"], downloads_models.status_code.SUCCESS)

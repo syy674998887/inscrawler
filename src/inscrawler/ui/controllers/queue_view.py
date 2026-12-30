@@ -319,11 +319,7 @@ class QueueViewController:
             "downloaded_count": 0,
             "media_request_cap": media_request_cap,
             "save_path": save_path_value,
-            "login_username": self.username.text().strip() or None,
             "notification": self.notification.currentData() or "",
-            "webhook": self.webhook.text().strip() or None,
-            "telegram_bot_token": self.telegram_bot_token.text().strip() or None,
-            "telegram_chat_id": self.telegram_chat_id.text().strip() or None,
             "created_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         }
 

@@ -20,3 +20,10 @@ class ClickableGroupBox(ui_qt.QGroupBox):
             event.accept()
             return
         super().mouseReleaseEvent(event)
+
+
+class WheelSafeSpinBox(ui_qt.QSpinBox):
+    """A number box that keeps its value when the mouse wheel passes over it."""
+
+    def wheelEvent(self, event):
+        event.ignore()

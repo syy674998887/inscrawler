@@ -184,6 +184,15 @@ class FormController:
         if directory:
             self.save_path.setText(directory)
 
+    def _notification_settings(self):
+        """Read the notification fields; empty ones must replace earlier values."""
+        return {
+            "notification": self.notification.currentData() or "",
+            "webhook": self.webhook.text().strip(),
+            "telegram_bot_token": self.telegram_bot_token.text().strip(),
+            "telegram_chat_id": self.telegram_chat_id.text().strip(),
+        }
+
     def _update_notification_fields_visibility(self):
         """根据通知类型显示/隐藏对应的输入框"""
         current = self.notification.currentData()

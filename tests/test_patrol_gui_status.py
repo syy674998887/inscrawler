@@ -635,11 +635,7 @@ class PatrolParentStatusTests(unittest.TestCase):
             default_save_path="data",
             patrol_media_type=SimpleNamespace(currentData=lambda: media_type),
             patrol_page_limit=SimpleNamespace(value=lambda: page_limit),
-            username=empty_text,
             notification=SimpleNamespace(currentData=lambda: ""),
-            webhook=empty_text,
-            telegram_bot_token=empty_text,
-            telegram_chat_id=empty_text,
         )
 
     def test_build_patrol_task_saves_pages_only_for_paged_media(self):
@@ -752,11 +748,11 @@ class PatrolParentStatusTests(unittest.TestCase):
 
     def test_start_task_dispatches_pending_patrol(self):
         entry = patrol_entry("pending")
-        entry["task"]["login_username"] = "owner"
         target = SimpleNamespace(
             queue_items=[entry],
             _shutdown_download_thread=Mock(),
             _validate_task_start=Mock(return_value=True),
+            _notification_settings=Mock(return_value={}),
             queue_running=True,
             queue_paused=True,
             current_queue_index=None,
@@ -794,7 +790,6 @@ class PatrolParentStatusTests(unittest.TestCase):
 
     def test_start_task_preserves_stopped_patrol_pass_state(self):
         entry = patrol_entry("stopped")
-        entry["task"]["login_username"] = "owner"
         account = entry["patrol_state"]["accounts"][0]
         account.update(
             {
@@ -810,6 +805,7 @@ class PatrolParentStatusTests(unittest.TestCase):
             queue_items=[entry],
             _shutdown_download_thread=Mock(),
             _validate_task_start=Mock(return_value=True),
+            _notification_settings=Mock(return_value={}),
             queue_running=False,
             queue_paused=False,
             current_queue_index=None,
@@ -1592,13 +1588,8 @@ class PatrolParentStatusTests(unittest.TestCase):
         record = patrol_entry("running")
         record["patrol_state"]["accounts"][0]["state"] = "checking"
         loaded = []
-        text_value = SimpleNamespace(text=lambda: "")
         target = SimpleNamespace(
-            username=text_value,
-            webhook=text_value,
-            telegram_bot_token=text_value,
-            telegram_chat_id=text_value,
-            save_path=text_value,
+            save_path=SimpleNamespace(text=lambda: ""),
             default_save_path="data",
             _normalize_task_progress=lambda task: None,
             add_task_to_queue=lambda task, status, **kwargs: loaded.append(

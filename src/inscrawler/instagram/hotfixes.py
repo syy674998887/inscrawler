@@ -19,7 +19,7 @@ from requests.cookies import RequestsCookieJar
 
 import inscrawler.downloads.control as downloads_control
 
-_SUPPORTED_VERSION = "4.16.1"
+_SUPPORTED_VERSION = "4.16.2"
 _STORIES_DOC_ID = "29170422829314651"
 
 
@@ -45,7 +45,7 @@ def _test_login_current_user(context):
 
     Issue #2792: https://github.com/instaloader/instaloader/issues/2792
     The endpoint is also used by instagrapi's account_info(). Verified against
-    a real cookie session on 2026-10-31. In 4.16.1 test_login() checks for a Web
+    a real cookie session on 2026-10-31. In 4.16.2 test_login() checks for a Web
     token and looks up the ID supplied by the cookie. Keep this check until
     upstream independently verifies the signed-in ID. Review cookie scoping
     below before removing it.

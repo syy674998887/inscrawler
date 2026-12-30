@@ -23,7 +23,7 @@ _ITER_FUNCS = {
 }
 
 
-_RAW_REELS_INSTALOADER_VERSION = "4.16.1"
+_RAW_REELS_INSTALOADER_VERSION = "4.16.2"
 
 
 _NO_PAGE_ITEM = object()
@@ -32,7 +32,7 @@ _NO_PAGE_ITEM = object()
 def _ordinary_post_iterator(profile, kind, *, defer_initial_query=False):
     """Create the ordinary post-like iterator.
 
-    Reels are intercepted before Instaloader's node wrapper. In 4.16.1 that
+    Reels are intercepted before Instaloader's node wrapper. In 4.16.2 that
     wrapper performs one shortcode detail query for every item, and after a
     thaw ``first_item`` wraps the saved first node again for the ``is_first``
     callback.  Replacing both private callbacks here keeps the page raw and

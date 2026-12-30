@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import pickle
 import tempfile
@@ -9,11 +10,27 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+import requests
+from instaloader import InstaloaderContext
+
+import inscrawler.downloads.errors as downloads_errors
 import inscrawler.downloads.events as downloads_events
 import inscrawler.downloads.models as downloads_models
 import inscrawler.downloads.runtime as downloads_runtime
 import inscrawler.instagram.session as instagram_session
 import inscrawler.paths as app_paths
+
+
+def _login_response(status_code, reason, message):
+    body = {"status": "fail"}
+    if message is not None:
+        body["message"] = message
+    response = requests.Response()
+    response.status_code = status_code
+    response.reason = reason
+    response.url = "https://i.instagram.com/api/v1/accounts/current_user/"
+    response._content = json.dumps(body).encode()
+    return response
 
 
 class CookieSessionTests(unittest.TestCase):
@@ -297,6 +314,78 @@ class CookieSessionTests(unittest.TestCase):
         self.assertIn("temporarily limited", message.lower())
         self.assertNotIn("expired", message.lower())
         loader.save_session_to_file.assert_not_called()
+
+    def test_login_check_separates_rejected_logins_from_service_errors(self):
+        # T3 raises the HTTP failure itself, so nothing reaches error_log.
+        status = downloads_models.status_code
+        cookie_header = "sessionid=sid; ds_user_id=42; csrftoken=csrf"
+        for code, reason, message, expected in (
+            (403, "Forbidden", "login_required", status.AUTHORIZATION_REQUIRED),
+            (401, "Unauthorized", "login_required", status.AUTHORIZATION_REQUIRED),
+            (401, "Unauthorized", None, status.AUTHORIZATION_REQUIRED),
+            (401, "Unauthorized", "Please wait a few minutes", status.RATE_LIMITED),
+            (401, "Server Error", None, status.FAILED),
+            (403, "Forbidden", None, status.FAILED),
+            (503, "Service Unavailable", None, status.FAILED),
+        ):
+            with self.subTest(code=code, reason=reason, message=message):
+                loader = instagram_session.init_base_loader()
+                self.addCleanup(loader.close)
+                loader.load_session(
+                    "alice", instagram_session._parse_cookie_header(cookie_header)
+                )
+                with (
+                    tempfile.TemporaryDirectory() as folder,
+                    patch.object(app_paths, "SESSION_DIR", folder),
+                    patch.object(
+                        downloads_runtime.runtime, "session_cookie_text", cookie_header
+                    ),
+                    patch.object(loader.context, "do_sleep"),
+                    patch(
+                        "requests.Session.send",
+                        return_value=_login_response(code, reason, message),
+                    ),
+                ):
+                    self.assertEqual(
+                        instagram_session._validate_session(loader), expected
+                    )
+                    ok, seeded, _message = (
+                        instagram_session._seed_session_from_cookie_text(
+                            loader, "alice"
+                        )
+                    )
+                self.assertFalse(ok)
+                self.assertEqual(seeded, expected)
+
+    def test_expired_saved_session_asks_the_user_to_sign_in_again(self):
+        cookies = {"sessionid": "sid", "ds_user_id": "42", "csrftoken": "csrf"}
+        with tempfile.TemporaryDirectory() as folder:
+            with open(os.path.join(folder, "alice"), "wb") as session_file:
+                pickle.dump(cookies, session_file)
+            with (
+                patch.object(app_paths, "SESSION_DIR", folder),
+                patch.object(
+                    downloads_runtime,
+                    "runtime",
+                    downloads_runtime.DownloadRuntime(login_username="alice"),
+                ),
+                patch.object(downloads_events, "emit_api_status") as api_status,
+                patch.object(InstaloaderContext, "do_sleep"),
+                patch(
+                    "requests.Session.send",
+                    return_value=_login_response(403, "Forbidden", "login_required"),
+                ),
+            ):
+                loader = instagram_session.LoaderManager()._initialize_locked()
+                result = downloads_errors._err_for_unavailable_client("bob", "stories")
+
+        self.assertIsNone(loader)
+        api_status.assert_called_with("auth_required")
+        self.assertEqual(
+            result["status"], downloads_models.status_code.AUTHORIZATION_REQUIRED
+        )
+        # A blocking failure would pause the queue without the sign-in dialog.
+        self.assertNotIn("blocking_failure", result)
 
     def test_failed_saved_session_does_not_revalidate_identical_cookie(self):
         cookies = {

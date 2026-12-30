@@ -50,11 +50,7 @@ class PatrolController:
             "target_users": list(targets),
             "download_media_type": media_type,
             "save_path": save_path_value,
-            "login_username": self.username.text().strip() or None,
             "notification": self.notification.currentData() or "",
-            "webhook": self.webhook.text().strip() or None,
-            "telegram_bot_token": self.telegram_bot_token.text().strip() or None,
-            "telegram_chat_id": self.telegram_chat_id.text().strip() or None,
             "created_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         }
         if media_type in tasks_schema._PAGED_PATROL_MEDIA_TYPES:
@@ -171,9 +167,7 @@ class PatrolController:
 
         capture_from_streams = self._console_capture_hub is not None
         download_settings = dict(
-            username_input=task.get("login_username")
-            or self.username.text().strip()
-            or None,
+            username_input=self.username.text().strip(),
             session_cookie_input=self.session_cookie.text(),
             notification_input=task.get("notification", ""),
             system_notification_callback_input=self.system_notification_requested.emit,

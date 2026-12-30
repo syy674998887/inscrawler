@@ -10,7 +10,6 @@ from pathlib import Path
 from inscrawler.tasks import schema
 
 RUNTIME_TASK_FIELDS = (
-    "login_username",
     "save_path",
     "webhook",
     "telegram_bot_token",

@@ -146,3 +146,29 @@ class NotificationDispatchTests(unittest.TestCase):
         ):
             notifications_service.notify("Queue completed", background=True)
         thread.assert_not_called()
+
+    def test_a_channel_without_its_recipient_counts_as_off(self):
+        recipients = {
+            "webhook": "https://example.invalid/hook",
+            "telegram_bot_token": "token",
+            "telegram_chat_id": "chat",
+        }
+        for channel, missing in (
+            ("discord", "webhook"),
+            ("telegram", "telegram_bot_token"),
+            ("telegram", "telegram_chat_id"),
+        ):
+            settings = {**recipients, "notification": channel, missing: ""}
+            with (
+                self.subTest(channel=channel, missing=missing),
+                patch.object(notifications_service.threading, "Thread") as thread,
+                patch.object(notifications_service.requests, "post") as post,
+                patch.object(notifications_service.diagnostics_console, "print") as log,
+            ):
+                for background in (False, True):
+                    notifications_service.notify(
+                        "Queue completed", background=background, task=settings
+                    )
+                thread.assert_not_called()
+                post.assert_not_called()
+                log.assert_not_called()

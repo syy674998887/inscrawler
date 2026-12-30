@@ -57,6 +57,7 @@ def handle_error(e):
         or "checkpoint" in msg.lower()
         or "challenge_required" in msg.lower()
         or "feedback_required" in msg.lower()
+        or "login_required" in msg.lower()
         or (isinstance(e, AbortDownloadException) and "login page" in msg.lower())
     ):
         status = downloads_models.status_code.AUTHORIZATION_REQUIRED

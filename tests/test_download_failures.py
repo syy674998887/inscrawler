@@ -158,6 +158,18 @@ class RateLimitClassificationTests(unittest.TestCase):
             downloads_models.status_code.FAILED,
         )
 
+    def test_login_required_after_startup_is_an_authorization_failure(self):
+        error = ConnectionException(
+            "JSON Query to api/graphql: 403 Forbidden - "
+            '"fail" status, message "login_required" when accessing '
+            "https://www.instagram.com/api/graphql"
+        )
+
+        self.assertEqual(
+            downloads_errors.handle_error(error),
+            downloads_models.status_code.AUTHORIZATION_REQUIRED,
+        )
+
     def test_loader_wide_failure_blocks_the_current_queue_run(self):
         with patch.object(
             downloads_runtime.runtime,

@@ -4,13 +4,13 @@ build-backend = "hatchling.build"
 
 [project]
 name = "inscrawler"
-version = "1.0"
+version = "1.1"
 description = "A Qt desktop application for downloading Instagram media with Instaloader"
 authors = [{ name = "Untargetable" }]
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
-    "instaloader==4.16.1",
+    "instaloader==4.16.2",
     "pyside6>=6.12.1",
     "requests==2.34.2",
 ]

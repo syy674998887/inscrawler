@@ -280,7 +280,7 @@ class GUI(
 
         self.download_limit_label = ui_qt.QLabel()
         task_layout.addWidget(self.download_limit_label, 2, 0)
-        self.scope_limit = ui_qt.QSpinBox()
+        self.scope_limit = ui_widgets_common.WheelSafeSpinBox()
         self.scope_limit.setRange(1, 1000)
         self.scope_limit.setValue(1)
         self.scope_limit.setSizePolicy(
@@ -309,7 +309,7 @@ class GUI(
 
         self.media_request_cap_label = ui_qt.QLabel()
         media_request_cap_layout.addWidget(self.media_request_cap_label)
-        self.media_request_cap_spin = ui_qt.QSpinBox()
+        self.media_request_cap_spin = ui_widgets_common.WheelSafeSpinBox()
         self.media_request_cap_spin.setRange(1, 10000)
         self.media_request_cap_spin.setValue(ui_constants.DEFAULT_MEDIA_REQUEST_CAP)
         self.media_request_cap_spin.setSizePolicy(
@@ -369,7 +369,7 @@ class GUI(
 
         self.patrol_page_limit_label = ui_qt.QLabel()
         patrol_layout.addWidget(self.patrol_page_limit_label, 1, 0)
-        self.patrol_page_limit = ui_qt.QSpinBox()
+        self.patrol_page_limit = ui_widgets_common.WheelSafeSpinBox()
         self.patrol_page_limit.setRange(1, 100)
         self.patrol_page_limit.setValue(ui_constants.DEFAULT_PATROL_PAGE_LIMIT)
         self.patrol_page_limit.setSizePolicy(

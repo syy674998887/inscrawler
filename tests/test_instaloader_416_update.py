@@ -196,7 +196,7 @@ class _RecordingGetJson:
 
 class Instaloader416UpdateTests(unittest.TestCase):
     def test_runtime_dependency_and_reels_adapter_match_reviewed_release(self):
-        expected = "4.16.1"
+        expected = "4.16.2"
         self.assertEqual(instaloader.__version__, expected)
         self.assertEqual(importlib.metadata.version("instaloader"), expected)
         self.assertEqual(instagram_reels.INSTALOADER_VERSION, expected)
@@ -1051,15 +1051,7 @@ class WebApiPostsTests(unittest.TestCase):
             self.assertEqual(
                 sent.headers["referer"], "https%3A//www.instagram.com/alice/"
             )
-            self.assertEqual(
-                (
-                    sent.headers["accept"],
-                    sent.headers["sec-fetch-dest"],
-                    sent.headers["sec-fetch-mode"],
-                    sent.headers["sec-fetch-site"],
-                ),
-                ("*/*", "empty", "cors", "same-origin"),
-            )
+            self.assertEqual(sent.headers["accept"], "*/*")
         self.assertEqual(
             segments,
             [
@@ -1069,6 +1061,26 @@ class WebApiPostsTests(unittest.TestCase):
                     "source": "iphone",
                 }
             ],
+        )
+
+    def test_web_api_queries_are_sent_as_web_app_fetches(self):
+        # Since 4.16.2 get_json() adds these headers while sending, so they are
+        # absent from the session that _RecordingGetJson sees.
+        profile = _logged_in_profile(_logged_in_context())
+        start_page = Mock(return_value=_response(text=_START_PAGE))
+        page = _response(text=json.dumps(_timeline_page([])))
+        with (
+            patch.object(profile._context._session, "get", start_page),
+            patch.object(requests.Session, "send", return_value=page) as send,
+        ):
+            instagram_reels._ordinary_post_iterator(profile, "posts")
+
+        send.assert_called_once()
+        request = send.call_args.args[0]
+        self.assertEqual(request.url, "https://www.instagram.com/api/graphql")
+        self.assertEqual(
+            [request.headers[f"Sec-Fetch-{name}"] for name in ("Dest", "Mode", "Site")],
+            ["empty", "cors", "same-origin"],
         )
 
     def test_failed_posts_queries_retry_as_post_without_tokens_in_urls(self):

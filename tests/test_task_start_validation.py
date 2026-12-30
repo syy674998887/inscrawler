@@ -173,13 +173,10 @@ class TaskStartValidationTests(unittest.TestCase):
     def test_summary_uses_last_download_recipient_even_when_patrol_runs_last(self):
         window = self.window
         window.webhook.setText("https://example.invalid/first")
-        self._start_queue("alice")
+        self._start_queue("alice", "bob", "patrol")
         window.webhook.setText("https://example.invalid/last")
-        window.target.setEditText("bob")
-        window.add_task()
-        window.webhook.setText("https://example.invalid/patrol")
-        window.add_patrol_task()
         self._finish_download()
+        window.webhook.setText("https://example.invalid/patrol")
         window.download_error("file failed")
         self.thread.assert_not_called()
         self._finish_patrol()
@@ -205,6 +202,28 @@ class TaskStartValidationTests(unittest.TestCase):
                 self._finish_download()
                 self._finish_patrol()
                 self.assertEqual(self.thread.call_count, int(bool(download)))
+
+    def test_notification_settings_are_read_when_each_task_starts(self):
+        window, choice = self.window, self.window.notification
+        choice.setCurrentIndex(choice.findData("telegram"))
+        self._queue_tasks()
+        choice.setCurrentIndex(choice.findData("discord"))
+        window.webhook.setText("https://example.invalid/new")
+        window.username.setText("owner")
+        window.session_cookie.setText("sessionid=test-cookie")
+        with patch.object(notifications_service.requests, "post") as post:
+            window.start_download()
+            notifications_service.notify("downloaded")
+            post.assert_called_once()
+            self.assertEqual(post.call_args.args[0], "https://example.invalid/new")
+
+            # An emptied field must not leave the previous recipient in use.
+            post.reset_mock()
+            window.webhook.clear()
+            self._finish_download()
+            self.patrol_worker.return_value.start.assert_called_once_with()
+            notifications_service.notify("patrolled")
+            post.assert_not_called()
 
     def test_patrol_only_round_does_not_repeat_previous_download_summary(self):
         self._start_queue("alice", "patrol")
@@ -295,7 +314,7 @@ class TaskStartValidationTests(unittest.TestCase):
         self.warning.assert_not_called()
         self._assert_not_started()
         for entry in self.window.queue_items:
-            self.assertIsNone(entry["task"]["login_username"])
+            self.assertNotIn("login_username", entry["task"])
             self.assertTrue(
                 Path(self.window._task_file_path(entry["task"]["task_id"])).is_file()
             )
@@ -362,6 +381,14 @@ class TaskStartValidationTests(unittest.TestCase):
 
         for call in self.configure.call_args_list:
             self.assertEqual(call.kwargs["session_cookie_input"], "")
+
+    def test_username_corrected_after_queueing_is_used_by_both_workers(self):
+        self.window.username.setText("wrong")
+        self._queue_tasks()
+        self.window.username.setText("owner")
+        Path(self.session_dir, "owner").touch()
+
+        self._assert_download_then_patrol_start()
 
     def test_automatic_next_task_checks_login_before_starting(self):
         self._queue_tasks()

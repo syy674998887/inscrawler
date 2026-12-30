@@ -24,11 +24,12 @@ def notify(message, *, background=False, task=None):
 
     if channel == "system":
         send = partial(_notify_system, message, runtime.system_notification_callback)
-    elif channel == "discord":
+    elif channel == "discord" and webhook:
         send = partial(_notify_discord, message, webhook)
-    elif channel == "telegram":
+    elif channel == "telegram" and token and chat_id:
         send = partial(_notify_telegram, message, token, chat_id)
     else:
+        # A channel whose recipient is not filled in counts as no channel.
         return None
 
     if not background:
@@ -53,9 +54,6 @@ def _notify_system(message, callback):
 
 
 def _notify_discord(message, webhook):
-    if not webhook:
-        diagnostics_console.print("Discord webhook not configured")
-        return
     try:
         response = requests.post(
             webhook,
@@ -72,9 +70,6 @@ def _notify_discord(message, webhook):
 
 
 def _notify_telegram(message, bot_token, chat_id):
-    if not bot_token or not chat_id:
-        diagnostics_console.print("Telegram bot token or chat id not configured")
-        return
     url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
     try:
         response = requests.post(

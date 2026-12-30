@@ -104,7 +104,7 @@ class InstagramHotfixTests(unittest.TestCase):
         self.profile = Profile(self.context, {"id": "7", "username": "target"})
 
     def test_t3_sentinel_upstream_login_only_resolves_cookie_user_id(self):
-        # Call the unpatched method. 4.16.1 trusts the profile username even
+        # Call the unpatched method. Upstream trusts the profile username even
         # when the returned ID differs from the session's expected ID.
         response = _profile_response()
         self.assertNotEqual(self.context.user_id, response["data"]["user"]["pk"])

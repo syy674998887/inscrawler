@@ -97,23 +97,41 @@ def _context_reported_api_rate_limit(context, error_log_start):
     )
 
 
-def _context_reported_authorization_failure(context, error_log_start):
-    markers = (
-        "checkpoint_required",
-        "challenge_required",
-        "feedback_required",
-        "login page",
-        "logged out",
+def _reports_authorization_failure(error):
+    """Whether a login check was rejected, rather than failing in transit."""
+    text = str(error).lower()
+    if any(
+        marker in text
+        for marker in (
+            "checkpoint_required",
+            "challenge_required",
+            "feedback_required",
+            "login_required",
+            "login page",
+            "logged out",
+        )
+    ):
+        return True
+    return (
+        diagnostics_classification._looks_like_instagram_api_status(text, 401)
+        and "unauthorized" in text
     )
-    for error in _context_errors_after(context, error_log_start):
-        text = str(error).lower()
-        if any(marker in text for marker in markers):
-            return True
-        if diagnostics_classification._looks_like_instagram_api_status(text, 401) and (
-            "unauthorized" in text or "login_required" in text
-        ):
-            return True
-    return False
+
+
+def _context_reported_authorization_failure(context, error_log_start):
+    return any(
+        _reports_authorization_failure(error)
+        for error in _context_errors_after(context, error_log_start)
+    )
+
+
+def _login_check_status(error):
+    """Classify a raised login failure by the same rules as a swallowed one."""
+    status = downloads_errors.handle_error(error)
+    failed = status == downloads_models.status_code.FAILED
+    if failed and _reports_authorization_failure(error):
+        return downloads_models.status_code.AUTHORIZATION_REQUIRED
+    return status
 
 
 def _missing_test_login_user_status(context, error_log_start):
@@ -153,7 +171,7 @@ def _validate_session(L: Instaloader) -> str:
     except LoginRequiredException:
         return downloads_models.status_code.AUTHORIZATION_REQUIRED
     except Exception as e:
-        return downloads_errors.handle_error(e)
+        return _login_check_status(e)
     _risk_note_context_errors(L.context, error_log_start)
     if actual_user is None:
         return _missing_test_login_user_status(L.context, error_log_start)
@@ -334,7 +352,7 @@ def _seed_session_from_cookie_text(L: Instaloader, expected_username: str):
             "Instagram could not verify this Cookie session.",
         )
     except (ConnectionException, AbortDownloadException) as e:
-        status = downloads_errors.handle_error(e)
+        status = _login_check_status(e)
         reason = (
             "Cookie validation failed"
             if status == downloads_models.status_code.AUTHORIZATION_REQUIRED

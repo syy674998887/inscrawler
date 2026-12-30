@@ -35,7 +35,7 @@ These instructions describe the source version. For an installed build, check it
 - **Download Limit** defaults to one media file when enabled. Stories and Highlights stop as soon as they reach the limit. If the next carousel exceeds the remaining allowance, the task ends before downloading it. Queued tasks keep their original limits. Auto Patrol runs independently of this setting.
 - Pause or resume the queue and drag pending tasks to reorder them. When you switch tasks or exit, the app finishes the current file first.
 - Enable **iPhone Quality** to download native iPhone media. You can preview photos in the app. For video thumbnails, add `ffmpeg` to your `PATH`. [Download FFmpeg](https://ffmpeg.org/download.html)
-- Receive notifications on your desktop, in Discord, or via Telegram. The end-of-queue summary counts successful and deferred regular downloads and uses the notification settings of the last regular download that ran. Auto Patrol reports downloaded updates separately.
+- Receive notifications on your desktop, in Discord, or via Telegram. Each task reads the notification settings when it starts. Discord needs a webhook, and Telegram needs a bot token and chat ID. Without them, no notification is sent. The end-of-queue summary counts successful and deferred regular downloads and uses the notification settings of the last regular download that ran. Auto Patrol reports downloaded updates separately.
 - If you enable **Shut down after queue**, you have 60 seconds to cancel before Windows force-closes open apps and shuts down. If saving tasks fails, inscrawler cancels shutdown and shows an error. Otherwise, unsaved changes in other apps may be lost.
 
 The Windows installer keeps settings, sessions, tasks, and downloads in `%LOCALAPPDATA%\inscrawler`, separate from the program files. Upgrading or uninstalling preserves this data. Source checkouts use the project folder and wheel installs use the launch directory. Downloads default to `data/` under that location. Set `INSCRAWLER_HOME` before launch to choose another data directory. [Configuration template](.env.example)
@@ -53,6 +53,6 @@ uv build
 uv run --no-sync python tools/check_distribution.py
 ```
 
-To publish a release, commit the project version in `pyproject.toml` and its updated `uv.lock`, then push the matching tag. GitHub Actions tests the app, verifies installation and removal, and publishes the setup executable to GitHub Releases. For a local build on Windows x64, run `uv run --python 3.13 --locked --group installer python tools/build_windows_installer.py`.
+To publish a release, commit the version in `pyproject.toml` and `src/inscrawler/__init__.py` with the updated `uv.lock`, then push the matching tag. GitHub Actions tests the app, verifies installation and removal, and publishes the setup executable to GitHub Releases. For a local build on Windows x64, run `uv run --python 3.13 --locked --group installer python tools/build_windows_installer.py`.
 
 Built with [Instaloader](https://github.com/instaloader/instaloader) and [PySide6](https://doc.qt.io/qtforpython-6/). Released under the [MIT License](LICENSE).
