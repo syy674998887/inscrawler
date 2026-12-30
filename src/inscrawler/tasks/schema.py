@@ -548,7 +548,7 @@ def _format_task_label(task):
     if _is_auto_patrol_task(task):
         media_type = task["download_media_type"].capitalize()
         target_count = len(task["target_users"])
-        return f"Auto Patrol - {media_type}: {target_count} targets"
+        return f"Auto Patrol - {media_type}: {target_count} account(s)"
     media_type = task["download_media_type"].capitalize()
     target_user = task["target_user"]
     return f"{target_user} - {media_type}: {task['downloaded_count']}"

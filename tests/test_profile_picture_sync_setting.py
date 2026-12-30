@@ -8,7 +8,6 @@ import inscrawler.downloads.avatar as downloads_avatar
 import inscrawler.downloads.runtime as downloads_runtime
 import inscrawler.downloads.service as downloads_service
 import inscrawler.ui.controllers.desktop as ui_controllers_desktop
-import inscrawler.ui.preferences as ui_preferences
 
 
 class ProfilePictureSyncSettingTests(unittest.TestCase):
@@ -56,7 +55,7 @@ class ProfilePictureSyncSettingTests(unittest.TestCase):
             _normalize_iphone_support_value=lambda value: (
                 str(value).strip().lower() in ("1", "true", "yes", "on", "enabled")
             ),
-            save_profile_picture_sync_setting=Mock(),
+            _save_setting=Mock(),
         )
 
         with patch.object(downloads_service, "config_settings") as config_mock:
@@ -68,22 +67,7 @@ class ProfilePictureSyncSettingTests(unittest.TestCase):
 
         self.assertTrue(target.profile_picture_sync_enabled)
         config_mock.assert_called_once_with(profile_picture_sync_input=True)
-        target.save_profile_picture_sync_setting.assert_called_once_with()
-
-    def test_profile_picture_setting_is_saved_as_boolean_env_value(self):
-        target = SimpleNamespace(
-            profile_picture_sync_enabled=False,
-            _write_env_settings=Mock(),
-            _show_message_box=Mock(),
-            tr=lambda key, **kwargs: key,
-        )
-
-        ui_preferences.PreferencesController.save_profile_picture_sync_setting(target)
-
-        target._write_env_settings.assert_called_once_with(
-            {"profile_picture_sync": "false"}
-        )
-        target._show_message_box.assert_not_called()
+        target._save_setting.assert_called_once_with(profile_picture_sync=True)
 
 
 if __name__ == "__main__":

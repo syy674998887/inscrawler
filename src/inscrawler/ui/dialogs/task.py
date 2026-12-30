@@ -26,7 +26,6 @@ class TaskLogDialog(ui_qt.QDialog):
             | ui_qt.Qt.WindowType.WindowCloseButtonHint
         )
         ui_platform._suppress_secondary_window_icon(self)
-        self.setWindowTitle(self._window.tr("task_log_title"))
 
         layout = ui_qt.QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -122,17 +121,19 @@ class TaskLogDialog(ui_qt.QDialog):
         super().done(result)
 
     def _retranslate(self):
-        self.setWindowTitle(self._window.tr("task_log_title"))
+        self.setWindowTitle(self._window.tr("task_details_title"))
         task = self._task_entry["task"]
 
         self._target_caption.setText(self._window.tr("target_label"))
-        self._type_caption.setText(self._window.tr("download_type_label"))
+        self._type_caption.setText(self._window.tr("media_type_label"))
         self._limit_caption.setText(self._window.tr("download_items_label"))
         self._limit_caption.setVisible(True)
         self._limit_value.setVisible(True)
         request_cap = task.get("media_request_cap")
         request_cap_visible = request_cap is not None
-        self._request_cap_caption.setText(self._window.tr("task_download_limit_label"))
+        self._request_cap_caption.setText(
+            self._window.tr("media_request_cap_enabled_label")
+        )
         self._request_cap_caption.setVisible(request_cap_visible)
         self._request_cap_value.setText(str(request_cap) if request_cap_visible else "")
         self._request_cap_value.setVisible(request_cap_visible)

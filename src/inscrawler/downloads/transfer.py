@@ -120,10 +120,10 @@ def _discard_partial_transfer(target_path):
     except FileNotFoundError:
         pass
     except OSError as e:
-        diagnostics_console.print(f"Failed to remove partial CDN file {temp_path}: {e}")
+        diagnostics_console.print(f"Failed to delete partial CDN file {temp_path}: {e}")
 
 
-def _write_url_to_path(L, url, target_path, mtime, detail=None, request_budget=None):
+def _write_url_to_path(L, url, target_path, mtime, detail=None):
     prepared_file = downloads_models.PreparedFile(
         url=url, path=target_path, mtime=mtime
     )
@@ -144,8 +144,6 @@ def _write_url_to_path(L, url, target_path, mtime, detail=None, request_budget=N
         nonlocal started
         diagnostics_risk._risk_api("cdn")
         if not started:
-            if request_budget is not None:
-                request_budget.consume()
             started = True
             downloads_events._emit_file_activity("started", prepared_file.path)
 
@@ -190,9 +188,7 @@ def _log_downloaded_file(target_path, segment):
     )
 
 
-def download_post_to_paths(
-    L, post, target_paths, download_category="posts", request_budget=None
-) -> bool:
+def download_post_to_paths(L, post, target_paths, download_category="posts") -> bool:
     if not target_paths:
         return False
     downloads_control.wait_if_paused()
@@ -228,7 +224,7 @@ def download_post_to_paths(
                     f"Empty iPhone quality URL for {post.shortcode} segment {os.path.basename(path)}"
                 )
             diagnostics_console.print(
-                f"Empty url for {post.shortcode} segment, skipping"
+                f"Empty URL for {post.shortcode} segment, skipping"
             )
             ok = False
             continue
@@ -246,14 +242,7 @@ def download_post_to_paths(
                     download_category, "download"
                 )
                 download_phase_emitted = True
-            _write_url_to_path(
-                L,
-                url,
-                path,
-                post.date_local,
-                detail,
-                request_budget=request_budget,
-            )
+            _write_url_to_path(L, url, path, post.date_local, detail)
             _log_downloaded_file(path, segment)
             any_written = True
         except (
@@ -273,7 +262,7 @@ def download_post_to_paths(
 
 
 def download_storyitem_to_paths(
-    L, item, target_paths, download_category="stories", request_budget=None
+    L, item, target_paths, download_category="stories"
 ) -> bool:
     if not target_paths:
         return False
@@ -296,7 +285,7 @@ def download_storyitem_to_paths(
             raise downloads_models.IPhoneQualityUnavailable(
                 f"Empty iPhone quality URL for story item {os.path.basename(target_paths[0])}"
             )
-        diagnostics_console.print("Empty url for story item, skipping")
+        diagnostics_console.print("Empty URL for story item, skipping")
         return False
     path = target_paths[0]
     try:
@@ -304,14 +293,7 @@ def download_storyitem_to_paths(
             path, segment, item, download_category
         )
         downloads_events.emit_content_phase_status(download_category, "download")
-        _write_url_to_path(
-            L,
-            url,
-            path,
-            item.date_local,
-            detail,
-            request_budget=request_budget,
-        )
+        _write_url_to_path(L, url, path, item.date_local, detail)
         _log_downloaded_file(path, segment)
         return True
     except (

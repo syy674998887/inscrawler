@@ -190,8 +190,8 @@ class SettingsDialog(ui_qt.QDialog):
             self.close_behavior_combo.setCurrentIndex(behavior_index)
 
         self.iphone_support_combo.clear()
-        self.iphone_support_combo.addItem(self._window.tr("iphone_support_off"), False)
-        self.iphone_support_combo.addItem(self._window.tr("iphone_support_on"), True)
+        self.iphone_support_combo.addItem(self._window.tr("option_off"), False)
+        self.iphone_support_combo.addItem(self._window.tr("option_on"), True)
         self._sync_iphone_support_combo_to_window()
         self.iphone_support_combo.setEnabled(not self._window.is_downloading())
 
@@ -346,21 +346,19 @@ class SettingsDialog(ui_qt.QDialog):
         self.profile_picture_sync_label.setText(
             self._window.tr("profile_picture_sync_label")
         )
-        self.profile_picture_sync_check.setText(
-            self._window.tr("profile_picture_sync_on")
-        )
+        self.profile_picture_sync_check.setText(self._window.tr("option_on"))
         profile_picture_tooltip = self._window.tr("profile_picture_sync_tooltip")
         self.profile_picture_sync_label.setToolTip(profile_picture_tooltip)
         self.profile_picture_sync_check.setToolTip(profile_picture_tooltip)
         self.profile_picture_sync_check.setAccessibleName(
-            self._window.tr("profile_picture_sync_label").rstrip(":：")
+            self._window.tr("profile_picture_sync_label").rstrip(":")
         )
         self.profile_picture_sync_check.setAccessibleDescription(
             profile_picture_tooltip
         )
         self.preview_count_label.setText(self._window.tr("preview_count_label"))
         self.debug_logging_label.setText(self._window.tr("debug_logging_label"))
-        self.debug_logging_check.setText(self._window.tr("debug_logging_on"))
+        self.debug_logging_check.setText(self._window.tr("option_on"))
         self.video_preview_cache_label.setText(
             self._window.tr("video_preview_cache_label")
         )
@@ -379,13 +377,6 @@ class SettingsDialog(ui_qt.QDialog):
         )
         self._update_detail_video_cache_usage_label()
         self.video_preview_cache_slider.setAccessibleName(
-            self._window.tr("video_preview_cache_label").rstrip(":：")
+            self._window.tr("video_preview_cache_label").rstrip(":")
         )
         self.iphone_support_combo.setEnabled(not self._window.is_downloading())
-        # Refresh combo item labels for the new language without re-triggering save
-        self._syncing = True
-        for idx in range(self.iphone_support_combo.count()):
-            data = self.iphone_support_combo.itemData(idx)
-            label_key = "iphone_support_on" if bool(data) else "iphone_support_off"
-            self.iphone_support_combo.setItemText(idx, self._window.tr(label_key))
-        self._syncing = False

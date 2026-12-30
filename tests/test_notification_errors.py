@@ -108,7 +108,7 @@ class NotificationErrorTests(unittest.TestCase):
 
                 post.assert_called_once_with(url, json=payload, timeout=10)
                 self.log.assert_called_once_with(
-                    f"{channel.capitalize()} notification sent successfully"
+                    f"{channel.capitalize()} notification sent"
                 )
 
 

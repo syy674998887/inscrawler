@@ -224,7 +224,7 @@ class PreviewEvents:
                     ui_qt.Qt.ScrollBarPolicy.ScrollBarAlwaysOff
                 )
         except Exception as e:
-            ui_console.print(f"Failed to refresh media preview: {e}")
+            ui_console.print(f"Failed to update the download preview: {e}")
 
     def _on_thumbnail_ready(self, video_path, cache_key, pixmap):
         """视频缩略图提取完成回调"""

@@ -858,43 +858,37 @@ class AtomicScopeDownloadTests(unittest.TestCase):
         save_cursor.assert_not_called()
         helper.assert_not_called()
 
-    def test_media_cap_completes_without_starting_an_oversized_carousel(self):
-        run = self._run_post_pages(
-            [[("album", 3)]],
-            page_limit=1,
-            media_request_cap=2,
-            use_real_download_helper=True,
+    def test_download_limit_counts_items_not_files(self):
+        cases = (
+            # pages, page limit, items, files, stopped by the limit
+            ([[("album", 3)]], 1, 1, 3, False),
+            ([[("album1", 2), ("album2", 2)]], 1, 1, 2, True),
+            ([["done", ("album", 3), "done"]], 1, 1, 3, False),
+            ([["done", ("album", 3), "next"]], 1, 1, 3, True),
+            ([[("album", 3), "single", "next"]], 1, 2, 4, True),
+            ([["first"], ["next"]], 1, 1, 1, False),
+            ([["first"], ["next"]], 2, 1, 1, True),
         )
+        for pages, page_limit, items, files, limited in cases:
+            with self.subTest(pages=pages, page_limit=page_limit, limit=items):
+                run = self._run_post_pages(
+                    pages,
+                    page_limit=page_limit,
+                    already=("done",),
+                    media_request_cap=items,
+                    use_real_download_helper=True,
+                )
 
-        self.assertEqual(run.result["status"], downloads_models.status_code.SUCCESS)
-        self.assertEqual(
-            run.result["completion_reason"],
-            "media_request_cap",
-        )
-        self.assertEqual(run.result["downloaded_count"], 0)
-        self.assertEqual(run.context.get_raw.call_count, 0)
-        run.save_cursor.assert_not_called()
-        run.delete_cursor.assert_called_once_with("posts", log=True)
-        run.completed_scope.assert_not_called()
-
-    def test_media_cap_completes_before_next_carousel_after_prior_files(self):
-        run = self._run_post_pages(
-            [[("album1", 2), ("album2", 2)]],
-            page_limit=1,
-            media_request_cap=3,
-            use_real_download_helper=True,
-        )
-
-        self.assertEqual(run.result["status"], downloads_models.status_code.SUCCESS)
-        self.assertEqual(
-            run.result["completion_reason"],
-            "media_request_cap",
-        )
-        self.assertEqual(run.result["downloaded_count"], 1)
-        self.assertEqual(run.context.get_raw.call_count, 2)
-        run.save_cursor.assert_not_called()
-        run.delete_cursor.assert_called_once_with("posts", log=True)
-        run.completed_scope.assert_not_called()
+                self.assertEqual(
+                    run.result["status"], downloads_models.status_code.SUCCESS
+                )
+                self.assertEqual(run.result["downloaded_count"], items)
+                self.assertEqual(run.context.get_raw.call_count, files)
+                self.assertEqual(
+                    run.result.get("completion_reason"),
+                    "media_request_cap" if limited else None,
+                )
+                run.delete_cursor.assert_called_once_with("posts", log=True)
 
     def _run_reels_page(
         self,
@@ -1276,15 +1270,9 @@ class AtomicScopeDownloadTests(unittest.TestCase):
                 )
             )
 
-            def consume_one_request(_loader, _post, _paths, **kwargs):
-                kwargs["request_budget"].consume()
-                return True
-
             helper = stack.enter_context(
                 patch.object(
-                    downloads_transfer,
-                    "download_post_to_paths",
-                    side_effect=consume_one_request,
+                    downloads_transfer, "download_post_to_paths", return_value=True
                 )
             )
 
@@ -1298,7 +1286,6 @@ class AtomicScopeDownloadTests(unittest.TestCase):
         self.assertEqual(result["status"], downloads_models.status_code.SUCCESS)
         self.assertEqual(result["completion_reason"], "media_request_cap")
         self.assertEqual(result["downloaded_count"], 1)
-        self.assertEqual(result["media_request_count"], 1)
         self.assertEqual(
             [call.args[1] for call in detail.call_args_list],
             ["reel-0"],
@@ -1449,14 +1436,12 @@ class AtomicScopeDownloadTests(unittest.TestCase):
                     if patrol:
                         completed.assert_not_called()
                         self.assertTrue(result["no_updates_confirmed"])
-                        self.assertNotIn("media_request_count", result)
                     else:
                         completed.assert_called_once()
                         self.assertEqual(completed.call_args.args[0]["item_count"], 0)
                         self.assertEqual(result["scope_completed_count"], 1)
-                        self.assertEqual(result["media_request_count"], 0)
 
-    def test_full_scope_stops_immediately_at_file_cap(self):
+    def test_full_scope_stops_immediately_at_download_limit(self):
         for kind, more in (
             ("stories", None),
             ("stories", "item"),
@@ -1506,20 +1491,13 @@ class AtomicScopeDownloadTests(unittest.TestCase):
                     patch.object(downloads_events, "_emit_scope_completed")
                 )
 
-                def transfer(*_args, request_budget, **_kwargs):
-                    request_budget.consume()
-                    return True
-
                 with patch.object(
-                    downloads_transfer,
-                    "download_storyitem_to_paths",
-                    side_effect=transfer,
+                    downloads_transfer, "download_storyitem_to_paths", return_value=True
                 ) as helper:
                     result = runner("alice", media_request_cap=1)
 
                 self.assertEqual(result["status"], downloads_models.status_code.SUCCESS)
                 self.assertEqual(result["downloaded_count"], 1)
-                self.assertEqual(result["media_request_count"], 1)
                 self.assertEqual(result["scope_completed_count"], int(not more))
                 self.assertEqual(
                     result.get("completion_reason"),
@@ -2024,7 +2002,6 @@ class AtomicScopeDownloadTests(unittest.TestCase):
 
         self.assertEqual(result["status"], downloads_models.status_code.FAILED)
         self.assertEqual(result["scope_completed_count"], 0)
-        self.assertEqual(result["media_request_count"], 0)
         self.assertEqual(result["download_failed_count"], 1)
         helper.assert_not_called()
         completed_scope.assert_not_called()
@@ -2121,15 +2098,11 @@ class AtomicScopeDownloadTests(unittest.TestCase):
                 )
             )
 
-            def failed_get(_loader, _item, _paths, **kwargs):
-                kwargs["request_budget"].consume()
-                raise RuntimeError("simulated CDN failure")
-
             helper = stack.enter_context(
                 patch.object(
                     downloads_transfer,
                     "download_storyitem_to_paths",
-                    side_effect=failed_get,
+                    side_effect=RuntimeError("simulated CDN failure"),
                 )
             )
             completed_scope = stack.enter_context(
@@ -2142,7 +2115,6 @@ class AtomicScopeDownloadTests(unittest.TestCase):
 
         self.assertEqual(result["status"], downloads_models.status_code.FAILED)
         self.assertEqual(result["scope_completed_count"], 0)
-        self.assertEqual(result["media_request_count"], 1)
         self.assertEqual(result["download_failed_count"], 1)
         helper.assert_called_once()
         completed_scope.assert_not_called()
@@ -2225,7 +2197,6 @@ class AtomicScopeDownloadTests(unittest.TestCase):
 
         self.assertEqual(result["status"], downloads_models.status_code.FAILED)
         self.assertEqual(result["scope_completed_count"], 0)
-        self.assertEqual(result["media_request_count"], 0)
         self.assertEqual(result["download_failed_count"], 1)
         helper.assert_not_called()
         completed_scope.assert_not_called()

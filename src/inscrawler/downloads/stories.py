@@ -6,7 +6,7 @@ import os
 
 import inscrawler.diagnostics.console as diagnostics_console
 import inscrawler.diagnostics.risk as diagnostics_risk
-import inscrawler.downloads.avatar as downloads_avatar
+import inscrawler.downloads.accounts as downloads_accounts
 import inscrawler.downloads.control as downloads_control
 import inscrawler.downloads.errors as downloads_errors
 import inscrawler.downloads.events as downloads_events
@@ -17,7 +17,6 @@ import inscrawler.downloads.runtime as downloads_runtime
 import inscrawler.downloads.transfer as downloads_transfer
 import inscrawler.instagram.hotfixes as instagram_hotfixes
 import inscrawler.instagram.media as instagram_media
-import inscrawler.instagram.profile as instagram_profile
 import inscrawler.instagram.session as instagram_session
 
 
@@ -32,39 +31,16 @@ def download_stories(
     download_failed = 0
     expired_web_only_count = 0
     iphone_media_ids = None
-    budget = (
-        None if patrol_mode else downloads_models._MediaRequestBudget(media_request_cap)
-    )
     L = instagram_session.get_loader()
     if L is None:
-        result = downloads_errors._err_for_unavailable_client(
-            target_username, "stories"
-        )
         return downloads_results._content_result(
-            result["status"],
-            result["message"],
-            patrol_mode=patrol_mode,
-            blocking_failure=result.get("blocking_failure", False),
+            **downloads_errors._err_for_unavailable_client(), patrol_mode=patrol_mode
         )
 
     try:
-        profile = instagram_profile.resolve_profile(L, target_username)
-        if profile is None:
-            return downloads_results._content_result(
-                downloads_models.status_code.USER_NOT_FOUND,
-                f"User @{target_username} does not exist",
-                patrol_mode=patrol_mode,
-            )
-
-        accessible = instagram_profile._ensure_accessible(L, profile)
-        if accessible:
-            return downloads_results._content_result(
-                accessible,
-                f"Cannot access @{target_username} ({accessible})",
-                patrol_mode=patrol_mode,
-            )
-
-        downloads_avatar.sync_profile_picture_best_effort(L, profile, target_username)
+        profile, failure = downloads_accounts.open_account(L, target_username)
+        if failure is not None:
+            return downloads_results._content_result(*failure, patrol_mode=patrol_mode)
 
         save_folder = downloads_files.build_save_path(target_username, "stories")
         os.makedirs(save_folder, exist_ok=True)
@@ -120,7 +96,7 @@ def download_stories(
                 except Exception as e:
                     if downloads_runtime.runtime.iphone_support_enabled:
                         raise downloads_models.IPhoneQualityUnavailable(
-                            f"iPhone quality unavailable while fetching stories for {target_username}: {e}"
+                            f"iPhone quality unavailable: {e}"
                         ) from e
                     raise
         except downloads_models.DownloadStopRequested:
@@ -129,7 +105,7 @@ def download_stories(
             s = downloads_errors.handle_error(e)
             return downloads_results._content_result(
                 s,
-                f"Error fetching stories for {target_username}: {e}",
+                f"Error fetching stories for @{target_username}: {e}",
                 patrol_mode=patrol_mode,
             )
 
@@ -149,17 +125,18 @@ def download_stories(
             except downloads_models.DownloadStopRequested:
                 raise
             except Exception as e:
+                diagnostics_console.print(f"Fetch aborted by {type(e).__name__}")
                 if downloads_runtime.runtime.iphone_support_enabled:
+                    # Keep the cause: a checkpoint or logout is not a quality failure.
+                    cause = e
                     e = downloads_models.IPhoneQualityUnavailable(
-                        f"iPhone quality unavailable while fetching stories for {target_username}: {e}"
+                        f"iPhone quality unavailable: {cause}"
                     )
+                    e.__cause__ = cause
                 s = downloads_errors.handle_error(e)
                 download_error = (
                     s,
-                    f"Error fetching stories for {target_username}: {e}",
-                )
-                diagnostics_console.print(
-                    f"Stories fetch aborted by {type(e).__name__}: {e}"
+                    f"Error fetching stories for @{target_username}: {e}",
                 )
                 break
             if not patrol_mode and downloads_runtime.runtime.iphone_support_enabled:
@@ -203,7 +180,7 @@ def download_stories(
                     download_failed += 1
                     download_error = (
                         downloads_models.status_code.FAILED,
-                        f"Unable to derive a filename for a story item from "
+                        f"Failed to generate a filename for a story item from "
                         f"@{target_username}",
                     )
                     break
@@ -225,7 +202,6 @@ def download_stories(
                         item,
                         paths,
                         download_category="stories",
-                        request_budget=budget,
                     ):
                         downloaded += 1
                         downloads_events._emit_item_completed(
@@ -236,7 +212,7 @@ def download_stories(
                         if not patrol_mode:
                             download_error = (
                                 downloads_models.status_code.FAILED,
-                                f"Failed downloading a story item for @{target_username}",
+                                f"Failed to download a story item for @{target_username}",
                             )
                 except downloads_models.DownloadStopRequested:
                     raise
@@ -245,20 +221,20 @@ def download_stories(
                     s = downloads_errors.handle_error(e)
                     download_error = (
                         s,
-                        f"Error downloading stories for {target_username}: {e}",
+                        f"Error downloading stories for @{target_username}: {e}",
                     )
-                    diagnostics_console.print(
-                        f"Stories download aborted by {type(e).__name__}: {e}"
-                    )
+                    diagnostics_console.print(f"Download aborted by {type(e).__name__}")
 
                 if patrol_mode or item_index < len(items):
                     if (
-                        download_error is None
-                        and budget is not None
-                        and budget.exhausted
+                        not patrol_mode
+                        and download_error is None
+                        and downloads_results._limit_reached(
+                            downloaded, media_request_cap
+                        )
                     ):
-                        return downloads_results._media_cap_result(
-                            target_username, downloaded, budget
+                        return downloads_results._limit_result(
+                            target_username, downloaded
                         )
                     if (
                         download_error is None
@@ -286,7 +262,6 @@ def download_stories(
                 already_downloaded_count=already_downloaded,
                 updates_found_count=updates_found,
                 download_failed_count=download_failed,
-                budget=budget,
             )
 
         if patrol_mode:
@@ -311,7 +286,7 @@ def download_stories(
             message = (
                 f"Downloaded {downloaded} new stories for @{target_username}"
                 if stories
-                else f"No stories found for {target_username}"
+                else f"No stories found for @{target_username}"
             )
         return downloads_results._content_result(
             downloads_models.status_code.FAILED
@@ -325,7 +300,6 @@ def download_stories(
             updates_found_count=updates_found,
             download_failed_count=download_failed,
             scope_completed_count=1,
-            budget=budget,
         )
     except downloads_models.DownloadStopRequested as e:
         if patrol_mode:
@@ -341,7 +315,6 @@ def download_stories(
             )
         e.downloaded_count = downloaded
         e.scope_completed_count = 0
-        e.media_request_count = budget.used
         raise
     finally:
         downloads_events.emit_download_status("idle")

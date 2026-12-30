@@ -202,11 +202,11 @@ class VideoPreviewCacheSettingTests(unittest.TestCase):
         self.assertEqual(dialog.video_preview_cache_label.text(), "视频缩略图缓存:")
         self.assertEqual(
             dialog.clear_detail_video_cache_button.text(),
-            "清空详情页缓存",
+            "清空详情缓存",
         )
         self.assertEqual(
             dialog.detail_video_cache_usage_label.text(),
-            "详情页缓存：12.50 MB",
+            "详情缓存: 12.50 MB",
         )
 
     def test_current_detail_cache_size_is_left_of_clear_button(self):
@@ -221,7 +221,7 @@ class VideoPreviewCacheSettingTests(unittest.TestCase):
 
         self.assertEqual(
             dialog.detail_video_cache_usage_label.text(),
-            "Detail cache: 12.50 MB",
+            "Detail Cache: 12.50 MB",
         )
         self.assertEqual(usage_position[0], button_position[0])
         self.assertEqual(usage_position[1], 0)
@@ -232,7 +232,7 @@ class VideoPreviewCacheSettingTests(unittest.TestCase):
 
         self.assertFalse(dialog.profile_picture_sync_check.isChecked())
         self.assertEqual(dialog.profile_picture_sync_label.text(), "头像更新:")
-        self.assertIn("默认关闭", dialog.profile_picture_sync_check.toolTip())
+        self.assertIn("增加请求", dialog.profile_picture_sync_check.toolTip())
 
         dialog.profile_picture_sync_check.click()
 
@@ -255,7 +255,7 @@ class VideoPreviewCacheSettingTests(unittest.TestCase):
         window.clear_detail_video_thumbnail_cache.assert_called_once_with()
         self.assertEqual(
             dialog.detail_video_cache_usage_label.text(),
-            "Detail cache: 0.00 MB",
+            "Detail Cache: 0.00 MB",
         )
 
     def test_value_is_clamped_to_the_nearest_supported_step(self):
@@ -277,7 +277,7 @@ class VideoPreviewCacheSettingTests(unittest.TestCase):
                 ui_preferences.PreferencesController._normalize_video_preview_cache_mb
             ),
             _trim_video_cache=Mock(),
-            save_video_preview_cache_setting=Mock(),
+            _save_setting=Mock(),
         )
 
         ui_preferences.PreferencesController.set_video_preview_cache_mb(
@@ -286,7 +286,7 @@ class VideoPreviewCacheSettingTests(unittest.TestCase):
 
         self.assertEqual(target.video_preview_cache_mb, 384)
         target._trim_video_cache.assert_called_once_with()
-        target.save_video_preview_cache_setting.assert_called_once_with()
+        target._save_setting.assert_called_once_with(video_preview_cache_mb=384)
 
     def test_detail_lookup_reuses_home_and_updates_only_detail_lru(self):
         target = _VideoCacheHarness()
@@ -428,22 +428,6 @@ class VideoPreviewCacheSettingTests(unittest.TestCase):
         self.assertEqual(target._video_home_pixmap_cache, {home_key: home_pixmap})
         self.assertEqual(target._video_cache_total_bytes, 7)
         self.assertEqual(target.detail_video_thumbnail_cache_bytes(), 0)
-
-    def test_persistence_uses_the_mb_value(self):
-        target = SimpleNamespace(
-            video_preview_cache_mb=384,
-            _write_env_settings=Mock(),
-            _show_message_box=Mock(),
-            tr=lambda key, **_kwargs: key,
-        )
-
-        ui_preferences.PreferencesController.save_video_preview_cache_setting(target)
-
-        target._write_env_settings.assert_called_once_with(
-            {
-                "video_preview_cache_mb": "384",
-            }
-        )
 
 
 if __name__ == "__main__":

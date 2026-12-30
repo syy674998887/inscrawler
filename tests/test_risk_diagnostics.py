@@ -62,7 +62,7 @@ class RiskDiagnosticsTests(unittest.TestCase):
 
         serialized, payload = self._risk_payload(output)
         self.assertEqual(result["status"], downloads_models.status_code.SUCCESS)
-        self.assertEqual(payload["v"], "RC-19")
+        self.assertEqual(payload["v"], "RC-20")
         self.assertEqual(payload["run"], "run1234")
         self.assertEqual(payload["media"], "stories")
         self.assertEqual(payload["status"], downloads_models.status_code.SUCCESS)
@@ -132,7 +132,7 @@ class RiskDiagnosticsTests(unittest.TestCase):
         loader = SimpleNamespace(context=context, test_login=test_login)
         with patch.object(diagnostics_console, "_module_print") as output:
             diagnostics_risk._begin_risk_attempt("stories", run_id="session-run")
-            status = instagram_session._validate_session(loader)
+            status, _message = instagram_session._check_login(loader, "alice")
             result = {
                 "status": status,
                 "message": "Authorization required before accessing stories",

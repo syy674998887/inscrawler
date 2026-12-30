@@ -33,7 +33,7 @@ class QueueExecutionController:
             downloads_control.resume_downloads()
         except Exception:
             pass
-        # Step 1: 先断开 Python 层日志回调，阻止下载模块的 print 继续往上一轮信号 emit
+        # 先断开 Python 层日志回调，阻止下载模块的 print 继续往上一轮信号 emit
         ui_console._gui_log_callback = None
         try:
             diagnostics_console.log_callback = None
@@ -45,10 +45,9 @@ class QueueExecutionController:
         if thread is None:
             return
 
-        # Step 2: 断开所有信号 → Qt 事件队列里残留的 emit 不再送达任何 slot
+        # 断开所有信号，Qt 事件队列里残留的 emit 不再送达任何 slot
         for signal_name in (
             "log_signal",
-            "message_signal",
             "image_signal",
             "profile_picture_signal",
             "file_detail_signal",
@@ -57,9 +56,7 @@ class QueueExecutionController:
             "scope_completed_signal",
             "status_signal",
             "download_status_signal",
-            "auth_required_signal",
-            "rate_limited_signal",
-            "iphone_quality_unavailable_signal",
+            "blocked_signal",
             "finished_signal",
             "error_signal",
         ):
@@ -82,7 +79,7 @@ class QueueExecutionController:
         except RuntimeError:
             pass
 
-        # Step 4: 安排 C++ 对象清理；Python 引用置空，让下一次创建干净
+        # 安排 C++ 对象清理；Python 引用置空，让下一次创建干净
         try:
             thread.deleteLater()
         except RuntimeError:
@@ -105,7 +102,7 @@ class QueueExecutionController:
             self._show_message_box(
                 ui_qt.QMessageBox.Icon.Warning,
                 self.tr("dialog_warning_title"),
-                self.tr("warning_no_session", username=username_text),
+                self.tr("warning_no_session"),
             )
             return False
 
@@ -178,6 +175,7 @@ class QueueExecutionController:
                 self._append_task_entry_log(entry, restart_log)
 
         remaining_scope = self._task_remaining_scope(task)
+        remaining_items = self._task_remaining_items(task)
         entry["_run_completed_start"] = self._task_scope_completed(task)
         entry["_run_downloaded_start"] = task["downloaded_count"]
         entry["_run_downloaded_count"] = 0
@@ -193,7 +191,10 @@ class QueueExecutionController:
             downloads_control.resume_downloads()
             self.queue_running = True
 
-        if remaining_scope <= 0:
+        if self._task_is_finished(task):
+            # The last run was interrupted after its final item or page.
+            self._delete_completed_task_cursor(task)
+            ui_console.print("Nothing left to download")
             try:
                 self.handle_task_complete(
                     success=True,
@@ -208,17 +209,17 @@ class QueueExecutionController:
             return True
 
         scope_unit = self._task_scope_unit(task)
-        media_request_cap_snapshot = task["media_request_cap"]
         self.download_thread = ui_workers.DownloadThread(
             task["target_user"],
             task["download_media_type"],
             remaining_scope,
             scope_unit=scope_unit,
-            media_request_cap=media_request_cap_snapshot,
+            media_request_cap=remaining_items,
             apply_user_switch_delay=apply_user_switch_delay,
             task_id=task["task_id"],
             risk_run_id=getattr(self, "_risk_run_id", None),
             queue_completed_before=self.queue_completed,
+            translate=self.tr,
         )
         capture_from_streams = self._console_capture_hub is not None
         download_settings = dict(
@@ -252,13 +253,11 @@ class QueueExecutionController:
         downloads_service.config_settings(**download_settings)
         if capture_from_streams:
             diagnostics_console.log_callback = None
-        # 注入 gui.py print 日志回调
         ui_console._gui_log_callback = (
             None if capture_from_streams else self.download_thread.log_signal.emit
         )
 
         self.update_download_button_state()
-        self.download_thread.message_signal.connect(lambda msg: ui_console.print(msg))
         self.download_thread.image_signal.connect(self.on_new_image_downloaded)
         self.download_thread.profile_picture_signal.connect(
             self.on_profile_picture_downloaded
@@ -275,28 +274,21 @@ class QueueExecutionController:
         )
         self.download_thread.status_signal.connect(self.update_api_status)
         self.download_thread.download_status_signal.connect(self.update_download_status)
-        self.download_thread.auth_required_signal.connect(
-            self.download_authorization_required
-        )
-        self.download_thread.rate_limited_signal.connect(self.download_rate_limited)
-        self.download_thread.iphone_quality_unavailable_signal.connect(
-            self.download_iphone_quality_unavailable
-        )
+        self.download_thread.blocked_signal.connect(self.download_blocked)
         self.download_thread.finished_signal.connect(self.download_finished)
         self.download_thread.error_signal.connect(self.download_error)
         if not capture_from_streams:
             self.download_thread.log_signal.connect(self._append_console_log)
             self.download_thread._gui_log_signal_connected = True
             self.download_thread.log_signal.connect(self._on_task_log)
-        cap_text = (
-            str(media_request_cap_snapshot)
-            if media_request_cap_snapshot is not None
-            else "disabled"
+        scope_text = (
+            f"{remaining_scope} page(s)" if scope_unit == "page" else "all available"
         )
-        ui_console.print(
-            f"Starting scope: {remaining_scope} {scope_unit}(s); "
-            f"download limit: {cap_text}"
-        )
+        if remaining_items is not None:
+            scope_text += f", download limit {task['media_request_cap']} item(s)"
+            if task["downloaded_count"]:
+                scope_text += f", {remaining_items} remaining"
+        ui_console.print(f"Scope: {scope_text}")
         self.download_thread.start()
         self._set_queue_status_icon(entry)
         return True
@@ -426,6 +418,15 @@ class QueueExecutionController:
             if entry["status"] == "deferred":
                 self.set_queue_item_status(entry, "pending")
 
+    def _delete_completed_task_cursor(self, task):
+        """Delete the cursor of a task that completes without its worker."""
+        try:
+            downloads_checkpoints.delete_task_resume_checkpoint(
+                task["task_id"], task["download_media_type"]
+            )
+        except Exception as e:
+            ui_console.print(f"Failed to delete completed task resume cursor: {e}")
+
     def _finalize_queue_run(self):
         """队列全部结束后：保留 completed，仅将 deferred 恢复为下次可运行的 pending。"""
         self._last_download_task = None
@@ -460,26 +461,14 @@ class QueueExecutionController:
             current_entry.get("task", {}).get("target_user")
         )
         self.apply_download_result_to_task(current_entry, result)
-        completed_after_stop = (
-            self._task_remaining_scope(current_entry.get("task")) == 0
-        )
-
-        if completed_after_stop:
+        if self._task_is_finished(current_entry["task"]):
             status = "completed"
+            self.queue_completed += 1
+            self._delete_completed_task_cursor(current_entry["task"])
         else:
             # A safely interrupted task is unfinished from the user's point
             # of view.  Its progress/cursor remain on the task itself.
             status = "pending"
-        if completed_after_stop:
-            self.queue_completed += 1
-            task = current_entry.get("task") or {}
-            try:
-                downloads_checkpoints.delete_task_resume_checkpoint(
-                    task.get("task_id"),
-                    task.get("download_media_type"),
-                )
-            except Exception as e:
-                ui_console.print(f"Failed to delete completed task resume cursor: {e}")
         self.set_queue_item_status(current_entry, status)
         self._refresh_log_dialog_status(current_entry)
         self.queue_paused = False
@@ -609,9 +598,9 @@ class QueueExecutionController:
         failed_downloaded_file_details = current_entry.get(
             "downloaded_file_details", []
         )
-        failed_task_name = f"@{failed_task['target_user']} {failed_task['download_media_type'].capitalize()}"
         ui_console.print(
-            f"Task failed and was deferred to the queue tail: {failed_task_name} (error: {error_msg})"
+            f"Task deferred: @{failed_task['target_user']} "
+            f"{failed_task['download_media_type'].capitalize()}"
         )
 
         # 从当前位置删除已有条目

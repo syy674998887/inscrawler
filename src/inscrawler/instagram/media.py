@@ -43,12 +43,10 @@ def _iphone_unavailable(message, cause=None):
 def _ensure_iphone_context(L):
     if not getattr(L.context, "iphone_support", False):
         _iphone_unavailable(
-            "iPhone quality is enabled in the app, but the loader was created without iPhone support"
+            "iPhone quality is on, but this login was created without it"
         )
     if not L.context.is_logged_in:
-        _iphone_unavailable(
-            "iPhone quality requires a valid logged-in Instagram session"
-        )
+        _iphone_unavailable("iPhone quality requires a login")
 
 
 def _media_desc(media_obj, fallback):
@@ -130,7 +128,7 @@ def _post_iphone_media(post):
     except downloads_models.DownloadStopRequested:
         raise
     except Exception as e:
-        _iphone_unavailable(f"Unable to fetch iPhone media info for {desc}", e)
+        _iphone_unavailable(f"Failed to fetch iPhone media info for {desc}", e)
     if not media:
         _iphone_unavailable(f"Empty iPhone media info for {desc}")
     return media
@@ -143,7 +141,7 @@ def _storyitem_iphone_media(item):
     except downloads_models.DownloadStopRequested:
         raise
     except Exception as e:
-        _iphone_unavailable(f"Unable to fetch iPhone media info for {desc}", e)
+        _iphone_unavailable(f"Failed to fetch iPhone media info for {desc}", e)
     if not media:
         _iphone_unavailable(f"Empty iPhone media info for {desc}")
     return media

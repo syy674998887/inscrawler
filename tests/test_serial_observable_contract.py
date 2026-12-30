@@ -327,7 +327,7 @@ class SerialObservableContractTests(unittest.TestCase):
             self.assertTrue(first_raw.closed)
             self.assertFalse(second_response.raw.closed)
 
-    def test_file_activity_finishes_on_error_and_does_not_start_before_budget(self):
+    def test_file_activity_finishes_on_error_and_does_not_start_after_stop(self):
         events = []
         context = SimpleNamespace(
             get_raw=Mock(side_effect=OSError("network failed")),
@@ -357,16 +357,19 @@ class SerialObservableContractTests(unittest.TestCase):
 
                 events.clear()
                 context.get_raw.reset_mock()
-                budget = SimpleNamespace(
-                    consume=Mock(side_effect=downloads_models.DownloadStopRequested()),
-                )
-                with self.assertRaises(downloads_models.DownloadStopRequested):
+                with (
+                    patch.object(
+                        downloads_control,
+                        "wait_if_paused",
+                        side_effect=downloads_models.DownloadStopRequested(),
+                    ),
+                    self.assertRaises(downloads_models.DownloadStopRequested),
+                ):
                     downloads_transfer._write_url_to_path(
                         loader,
                         "https://cdn.invalid/media.jpg",
                         target_path,
                         datetime.now(),
-                        request_budget=budget,
                     )
 
             self.assertEqual(events, [])

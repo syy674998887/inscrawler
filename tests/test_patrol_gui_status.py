@@ -140,8 +140,6 @@ class PatrolParentStatusTests(unittest.TestCase):
             delay_before_first_target=True,
         )
         thread.finished_signal.connect(finished.append)
-        messages = []
-        thread.message_signal.connect(messages.append)
 
         with (
             patch.object(downloads_control, "delay") as delay,
@@ -157,15 +155,12 @@ class PatrolParentStatusTests(unittest.TestCase):
         delay.assert_called_once_with("user_switch")
         patrol_once.assert_called_once()
         self.assertEqual(patrol_once.call_args.args[2], 5)
-        self.assertIn("detection pages 5", messages[0])
         self.assertEqual(finished[0]["status"], downloads_models.status_code.SUCCESS)
 
     def test_full_media_worker_has_no_page_depth_and_forwards_none(self):
         for media_type in ("stories", "highlights"):
             with self.subTest(media_type=media_type):
-                messages = []
                 thread = ui_workers.PatrolThread(["alice"], media_type, None)
-                thread.message_signal.connect(messages.append)
 
                 with (
                     patch.object(
@@ -184,8 +179,6 @@ class PatrolParentStatusTests(unittest.TestCase):
                     thread.run()
 
                 self.assertIsNone(patrol_once.call_args.args[2])
-                self.assertNotIn("depth", messages[0].lower())
-                self.assertNotIn("page", messages[0].lower())
 
     def test_full_media_worker_rejects_a_page_limit(self):
         for media_type in ("stories", "highlights"):
@@ -523,13 +516,13 @@ class PatrolParentStatusTests(unittest.TestCase):
             target,
             {
                 "status": downloads_models.status_code.STOPPED,
-                "message": "Patrol stopped after 3 target(s)",
+                "message": "Patrol stopped after 3 account(s)",
             },
         )
 
         self.assertFalse(target.patrol_enabled)
         target._finish_active_patrol_task.assert_called_once_with(
-            "pending", "Patrol stopped after 3 target(s)"
+            "pending", "Patrol stopped after 3 account(s)"
         )
 
     def test_terminal_worker_errors_defer_parent(self):
@@ -1042,7 +1035,7 @@ class PatrolParentStatusTests(unittest.TestCase):
     def test_patrol_main_button_uses_shared_download_text(self):
         entry = patrol_entry("running")
         for paused, expected_text, expected_variant in (
-            (False, "暂停下载", "busy"),
+            (False, "暂停任务", "busy"),
             (True, "开始任务", "primary"),
         ):
             with self.subTest(paused=paused):

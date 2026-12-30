@@ -51,7 +51,7 @@ def programs_folder() -> Path:
 
 
 def check_first_launch(application: Path, profile: Path) -> None:
-    for filename in ("qwindows.dll", "cacert.pem"):
+    for filename in ("qwindows.dll", "qtbase_zh_CN.qm", "cacert.pem"):
         if not any(application.rglob(filename)):
             raise RuntimeError(f"Missing runtime dependency: {filename}")
     for name in (

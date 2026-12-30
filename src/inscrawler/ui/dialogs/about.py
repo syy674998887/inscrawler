@@ -67,10 +67,7 @@ class AboutDialog(ui_qt.QDialog):
         )
 
         self.version_value.setText(f"V {inscrawler.__version__}")
-        if config.APP_GITHUB_URL:
-            self.github_value.setText(
-                f'<a href="{config.APP_GITHUB_URL}">{config.APP_GITHUB_URL}</a>'
-            )
-        else:
-            self.github_value.setText(self._window.tr("about_github_unset"))
+        self.github_value.setText(
+            f'<a href="{config.APP_GITHUB_URL}">{config.APP_GITHUB_URL}</a>'
+        )
         self.instaloader_version_value.setText(INSTALOADER_VERSION)

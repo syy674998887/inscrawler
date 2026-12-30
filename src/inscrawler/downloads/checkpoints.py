@@ -70,7 +70,7 @@ def _delete_resume_checkpoint(kind, *, task_id=None, log=False):
             )
     if removed and log:
         diagnostics_console.print(
-            f"Deleted {kind} resume cursor for task {checkpoint_task_id}."
+            f"Deleted {kind} resume cursor for task {checkpoint_task_id}"
         )
 
 
@@ -153,8 +153,8 @@ def _thaw_resume_checkpoint(iterator, frozen, kind, *, task_id=None):
     try:
         iterator.thaw(frozen)
         diagnostics_console.print(
-            f"Resuming {kind} iterator from saved cursor for task "
-            f"{checkpoint_task_id} at index {iterator.total_index}."
+            f"Resuming {kind} from the resume cursor for task "
+            f"{checkpoint_task_id} at index {iterator.total_index}"
         )
         return True
     except (InvalidArgumentException, TypeError, ValueError, OverflowError) as e:

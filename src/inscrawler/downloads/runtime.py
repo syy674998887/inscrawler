@@ -34,6 +34,7 @@ class DownloadRuntime:
     api_status_callback: Callable[[str], None] | None = None
     download_status_callback: Callable[[str], None] | None = None
     private_client_status: str = downloads_models.status_code.SUCCESS
+    private_client_message: str = ""
     download_base_dir: str = app_paths.DEFAULT_DATA_DIR
     iphone_support_enabled: bool = False
     profile_picture_sync_enabled: bool = False

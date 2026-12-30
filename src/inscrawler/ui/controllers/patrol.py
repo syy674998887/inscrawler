@@ -98,8 +98,8 @@ class PatrolController:
             f"Queued auto patrol: {task['download_media_type'].capitalize()}"
         )
         if "page_limit" in task:
-            queued_message += f", detection pages {task['page_limit']}"
-        ui_console.print(f"{queued_message}, {len(targets)} fixed target(s)")
+            queued_message += f", {task['page_limit']} page(s) to check"
+        ui_console.print(f"{queued_message}, {len(targets)} target account(s)")
 
     def _start_patrol_thread(self):
         if not self.patrol_enabled or self._patrol_thread_is_active():
@@ -130,7 +130,7 @@ class PatrolController:
             target_indexes.append(target_index)
 
         if not targets:
-            message = "Patrol completed: all targets were already finished"
+            message = "Patrol completed: all accounts were already finished"
             self._patrol_delay_before_start = False
             self.on_patrol_finished(
                 {
@@ -162,6 +162,7 @@ class PatrolController:
             delay_before_first_target=delay_before_first_target,
             patrol_task_id=task.get("task_id"),
             target_indexes=target_indexes,
+            translate=self.tr,
         )
         self.patrol_thread = thread
 
@@ -196,7 +197,6 @@ class PatrolController:
             None if capture_from_streams else thread.log_signal.emit
         )
 
-        thread.message_signal.connect(lambda message: ui_console.print(message))
         thread.image_signal.connect(
             lambda path, owner=thread: (
                 self.on_patrol_image_downloaded(path)
@@ -274,8 +274,8 @@ class PatrolController:
         self.update_download_button_state()
         started_message = f"Auto patrol started: {media_type.capitalize()}"
         if page_limit is not None:
-            started_message += f", detection pages {page_limit}"
-        ui_console.print(f"{started_message}, {len(targets)} remaining target(s)")
+            started_message += f", {page_limit} page(s) to check"
+        ui_console.print(f"{started_message}, {len(targets)} account(s) remaining")
         thread.start()
 
     def _finish_active_patrol_task(self, queue_status, message=""):
@@ -303,7 +303,6 @@ class PatrolController:
         thread = getattr(self, "patrol_thread", None)
         if thread is not None:
             for signal_name in (
-                "message_signal",
                 "image_signal",
                 "profile_picture_signal",
                 "file_activity_signal",
@@ -460,7 +459,7 @@ class PatrolController:
             if self._remember_preview_path(image_path):
                 self._refresh_timer.start()
         except Exception as e:
-            ui_console.print(f"Failed to update patrol preview: {e}")
+            ui_console.print(f"Failed to update the download preview: {e}")
 
     def on_patrol_profile_picture_downloaded(self, entry, username, image_path):
         """Refresh patrol avatars without treating the profile file as media."""
@@ -475,9 +474,8 @@ class PatrolController:
             task = entry.get("task") or {}
             self._refresh_target_account_icon(username, task.get("save_path"))
             self._refresh_open_task_dialog(entry)
-            ui_console.print(f"Patrol avatar refreshed: @{username}")
         except Exception as e:
-            ui_console.print(f"Failed to refresh patrol avatar: {e}")
+            ui_console.print(f"Failed to show the new profile picture: {e}")
 
     def on_patrol_target_started(self, entry, event):
         if entry not in self.queue_items or not isinstance(event, dict):
@@ -615,9 +613,7 @@ class PatrolController:
                     account["state"] = "failed"
             elif item_status in (
                 downloads_models.status_code.STOPPED,
-                downloads_models.status_code.AUTHORIZATION_REQUIRED,
-                downloads_models.status_code.RATE_LIMITED,
-                downloads_models.status_code.IPHONE_QUALITY_UNAVAILABLE,
+                *downloads_models._QUEUE_BLOCKING_STATUSES,
             ):
                 account["state"] = "stopped"
             else:
@@ -685,48 +681,24 @@ class PatrolController:
                         len(task.get("target_users") or []),
                     )
                 except Exception as e:
-                    ui_console.print(f"Failed to clean completed patrol cursors: {e}")
+                    ui_console.print(f"Failed to delete patrol resume cursors: {e}")
             self._finish_active_patrol_task("completed", message)
             ui_console.print(message)
             blocking_failure = False
-        elif status == downloads_models.status_code.AUTHORIZATION_REQUIRED:
+        elif status in downloads_models._QUEUE_BLOCKING_STATUSES:
             self._finish_active_patrol_task("deferred", message)
             self._move_entry_to_queue_tail(entry)
-            api_status, title, full_message = (
-                ui_controllers_status._authorization_notice(self.tr, message)
+            panel_status, title, notice = ui_controllers_status._blocking_notice(
+                self.tr, status, message
             )
-            self.update_api_status(api_status)
-            ui_console.print(full_message)
-            self._show_message_box(ui_qt.QMessageBox.Icon.Critical, title, full_message)
-            blocking_failure = True
-        elif status == downloads_models.status_code.RATE_LIMITED:
-            self._finish_active_patrol_task("deferred", message)
-            self._move_entry_to_queue_tail(entry)
-            self.update_api_status("rate_limited")
-            full_message = self.tr("rate_limited_message", error=message)
-            ui_console.print(full_message)
-            self._show_message_box(
-                ui_qt.QMessageBox.Icon.Critical,
-                self.tr("dialog_rate_limited_title"),
-                full_message,
-            )
-            blocking_failure = True
-        elif status == downloads_models.status_code.IPHONE_QUALITY_UNAVAILABLE:
-            self._finish_active_patrol_task("deferred", message)
-            self._move_entry_to_queue_tail(entry)
-            self.update_api_status("iphone_quality_unavailable")
-            full_message = self.tr("iphone_quality_unavailable_message", error=message)
-            ui_console.print(full_message)
-            self._show_message_box(
-                ui_qt.QMessageBox.Icon.Critical,
-                self.tr("dialog_iphone_quality_title"),
-                full_message,
-            )
+            self.update_api_status(panel_status)
+            ui_console.print(f"Queue paused: {message}")
+            self._show_message_box(ui_qt.QMessageBox.Icon.Critical, title, notice)
             blocking_failure = True
         elif result.get("blocking_failure"):
             self._finish_active_patrol_task("pending", message)
             self.update_api_status("error")
-            ui_console.print(f"Patrol blocked for this queue run: {message}")
+            ui_console.print(f"Queue paused: {message}")
             blocking_failure = True
         elif status == downloads_models.status_code.STOPPED:
             self._finish_active_patrol_task("pending", message)

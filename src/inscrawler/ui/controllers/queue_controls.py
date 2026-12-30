@@ -104,7 +104,7 @@ class QueueControls:
         downloads_control.pause_downloads()
         self._restore_deferred_tasks()
         self.update_download_button_state()
-        ui_console.print("Download pause requested")
+        ui_console.print("Task pause requested")
 
     def _begin_queue_handoff(self, active_entry, target_entry):
         """Safely yield the paused serial worker to the selected queue row."""
@@ -132,7 +132,7 @@ class QueueControls:
         downloads_control.request_stop_downloads()
 
         self.update_download_button_state()
-        ui_console.print("Queue task switch requested: stopping at the next safe point")
+        ui_console.print("Task switch requested: stopping at the next safe point")
         return True
 
     def _cancel_queue_handoff(self):
@@ -212,7 +212,7 @@ class QueueControls:
 
         self.queue_paused = False
         downloads_control.resume_downloads()
-        ui_console.print("Download resume requested")
+        ui_console.print("Task resume requested")
 
         if patrol_active:
             self.update_download_button_state()

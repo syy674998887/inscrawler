@@ -65,7 +65,7 @@ class DebugLoggingTests(unittest.TestCase):
                 ui_preferences.PreferencesController._normalize_iphone_support_value,
                 SimpleNamespace(),
             ),
-            save_debug_logging_setting=Mock(),
+            _save_setting=Mock(),
         )
 
         ui_preferences.PreferencesController.set_debug_logging_enabled(
@@ -74,22 +74,7 @@ class DebugLoggingTests(unittest.TestCase):
 
         self.assertTrue(target.debug_logging_enabled)
         self.assertTrue(ui_console._debug_logging_enabled)
-        target.save_debug_logging_setting.assert_called_once_with()
-
-        persistence_target = SimpleNamespace(
-            debug_logging_enabled=True,
-            _write_env_settings=Mock(),
-            _show_message_box=Mock(),
-            tr=lambda key, **_kwargs: key,
-        )
-        ui_preferences.PreferencesController.save_debug_logging_setting(
-            persistence_target
-        )
-        persistence_target._write_env_settings.assert_called_once_with(
-            {
-                "debug_logging": "true",
-            }
-        )
+        target._save_setting.assert_called_once_with(debug_logging=True)
 
     def test_settings_checkbox_applies_immediately(self):
         dialog = SimpleNamespace(

@@ -51,7 +51,7 @@ def patrol_user_content(
     if not username:
         return downloads_results._content_result(
             downloads_models.status_code.FAILED,
-            "Target username is required",
+            "Target account is missing",
             patrol_mode=True,
         )
     if kind not in downloads_models._PATROL_MEDIA_TYPES:
@@ -76,40 +76,27 @@ def patrol_user_content(
             result = downloads_posts.download_posts(username, kind, **post_kwargs)
 
         if not isinstance(result, dict):
-            return downloads_results._content_result(
+            result = downloads_results._content_result(
                 downloads_models.status_code.FAILED,
-                f"Patrol function returned unexpected type: {type(result)}",
+                f"Patrol returned an unexpected type: {type(result)}",
                 patrol_mode=True,
             )
-        diagnostics_console.print(
-            result.get("message", f"Patrol finished for @{username}")
-        )
-        return result
     except downloads_models.DownloadStopRequested:
-        diagnostics_console.print(
-            f"Patrol stopped while checking @{username} ({kind.capitalize()})"
-        )
-        return downloads_results._content_result(
+        result = downloads_results._content_result(
             downloads_models.status_code.STOPPED,
             f"Patrol stopped while checking @{username}",
             patrol_mode=True,
         )
-    except downloads_models.IPhoneQualityUnavailable as e:
-        diagnostics_console.print(
-            f"iPhone quality unavailable during patrol for @{username}: {e}"
-        )
-        return downloads_results._content_result(
-            downloads_models.status_code.IPHONE_QUALITY_UNAVAILABLE,
-            f"iPhone quality unavailable: {e}",
-            patrol_mode=True,
-        )
     except Exception as e:
-        diagnostics_console.print(f"Patrol failed for @{username}: {e}")
-        return downloads_results._content_result(
+        result = downloads_results._content_result(
             downloads_errors.handle_error(e),
-            f"Patrol failed: {e}",
+            f"Patrol failed for @{username}: {e}",
             patrol_mode=True,
         )
+    diagnostics_console.print(
+        result.get("message", f"Patrol completed for @{username}")
+    )
+    return result
 
 
 def patrol_targets_once(
@@ -140,9 +127,7 @@ def patrol_targets_once(
         return result
 
     if not targets:
-        return finish(
-            downloads_models.status_code.FAILED, "No patrol targets are configured"
-        )
+        return finish(downloads_models.status_code.FAILED, "No patrol target accounts")
     if target_indexes is None:
         normalized_target_indexes = list(range(len(targets)))
     else:
@@ -176,12 +161,6 @@ def patrol_targets_once(
             f"Unsupported patrol media type: {kind or '(empty)'}",
         )
 
-    blocking_statuses = {
-        downloads_models.status_code.AUTHORIZATION_REQUIRED,
-        downloads_models.status_code.RATE_LIMITED,
-        downloads_models.status_code.IPHONE_QUALITY_UNAVAILABLE,
-    }
-
     def emit_target_event(event, **payload):
         if target_event_callback is None:
             return
@@ -208,7 +187,7 @@ def patrol_targets_once(
                 target_index=target_index,
             )
             diagnostics_console.print(
-                f"Patrol target {position}/{len(targets)}: @{username} ({kind.capitalize()})"
+                f"Patrol account {position}/{len(targets)}: @{username} {kind.capitalize()}"
             )
             child_task_id = (
                 downloads_checkpoints._patrol_resume_task_id(
@@ -248,19 +227,13 @@ def patrol_targets_once(
             )
             if target_failed:
                 failed += 1
-                failure_message = item_result.get("message", item_status)
-                if (
-                    item_status == downloads_models.status_code.SUCCESS
-                    and item_incomplete
-                ):
-                    failure_message = (
-                        "incomplete result "
-                        f"(download failures {item_download_failed}, "
-                        f"unresolved {item_unresolved})"
+                # A failure is already logged as the message of this account.
+                if item_status == downloads_models.status_code.SUCCESS:
+                    diagnostics_console.print(
+                        f"Patrol incomplete for @{username}: "
+                        f"download failures {item_download_failed}, "
+                        f"unresolved {item_unresolved}"
                     )
-                diagnostics_console.print(
-                    f"Patrol could not check @{username}; continuing: {failure_message}"
-                )
             emit_target_event(
                 "target_finished",
                 target_username=username,
@@ -271,7 +244,7 @@ def patrol_targets_once(
             if item_status == downloads_models.status_code.STOPPED:
                 return finish(
                     downloads_models.status_code.STOPPED,
-                    f"Patrol stopped after {processed} target(s)",
+                    f"Patrol stopped after {processed} account(s)",
                 )
             if item_result.get("blocking_failure"):
                 return finish(
@@ -279,7 +252,7 @@ def patrol_targets_once(
                     item_result.get("message", item_status),
                     blocking_failure=True,
                 )
-            if item_status in blocking_statuses:
+            if item_status in downloads_models._QUEUE_BLOCKING_STATUSES:
                 return finish(item_status, item_result.get("message", item_status))
 
             if position < len(targets):
@@ -287,14 +260,14 @@ def patrol_targets_once(
     except downloads_models.DownloadStopRequested:
         return finish(
             downloads_models.status_code.STOPPED,
-            f"Patrol stopped after {processed} target(s)",
+            f"Patrol stopped after {processed} account(s)",
         )
 
     message = (
-        f"Patrol completed: checked {processed}/{len(targets)} target(s), "
+        f"Patrol completed: checked {processed}/{len(targets)} account(s), "
         f"found {updates_found} update(s), downloaded {downloaded}, "
         f"download failures {download_failed}, unresolved {unresolved}, "
-        f"failed targets {failed}"
+        f"failed accounts {failed}"
     )
     final_status = (
         downloads_models.status_code.FAILED

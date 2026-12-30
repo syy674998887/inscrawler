@@ -94,7 +94,7 @@ def _sync_profile_picture(L, profile, target_username):
                 head_resp.close()
             if not headers.get("Last-Modified"):
                 diagnostics_console.print(
-                    f"Profile picture sync skipped for @{target_username}: missing Last-Modified"
+                    f"Profile picture update skipped for @{target_username}: missing Last-Modified"
                 )
                 return None
             ts = _profile_picture_timestamp(headers).strftime("%Y-%m-%d_%H-%M-%S")
@@ -157,6 +157,6 @@ def sync_profile_picture_best_effort(L, profile, target_username):
         raise
     except Exception as e:
         diagnostics_console.print(
-            f"Profile picture sync skipped for @{target_username}: {e}"
+            f"Profile picture update skipped for @{target_username}: {e}"
         )
         return None

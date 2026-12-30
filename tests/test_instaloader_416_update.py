@@ -850,7 +850,7 @@ class Instaloader416UpdateTests(unittest.TestCase):
         loader = SimpleNamespace(context=context, test_login=test_login)
 
         self.assertEqual(
-            instagram_session._validate_session(loader),
+            instagram_session._check_login(loader, "alice")[0],
             downloads_models.status_code.RATE_LIMITED,
         )
 
@@ -867,7 +867,7 @@ class Instaloader416UpdateTests(unittest.TestCase):
         loader = SimpleNamespace(context=context, test_login=test_login)
 
         self.assertEqual(
-            instagram_session._validate_session(loader),
+            instagram_session._check_login(loader, "alice")[0],
             downloads_models.status_code.FAILED,
         )
 
@@ -884,7 +884,7 @@ class Instaloader416UpdateTests(unittest.TestCase):
         loader = SimpleNamespace(context=context, test_login=test_login)
 
         self.assertEqual(
-            instagram_session._validate_session(loader),
+            instagram_session._check_login(loader, "alice")[0],
             downloads_models.status_code.AUTHORIZATION_REQUIRED,
         )
 
@@ -902,7 +902,7 @@ class Instaloader416UpdateTests(unittest.TestCase):
         loader = SimpleNamespace(context=context, test_login=test_login)
 
         self.assertEqual(
-            instagram_session._validate_session(loader),
+            instagram_session._check_login(loader, "alice")[0],
             downloads_models.status_code.RATE_LIMITED,
         )
 
@@ -919,7 +919,7 @@ class Instaloader416UpdateTests(unittest.TestCase):
         loader = SimpleNamespace(context=context, test_login=test_login)
 
         self.assertEqual(
-            instagram_session._validate_session(loader),
+            instagram_session._check_login(loader, "alice")[0],
             downloads_models.status_code.FAILED,
         )
 

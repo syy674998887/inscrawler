@@ -261,7 +261,7 @@ class GUI(
         self._configure_combo_box(self.target)
         self.target.set_item_action(
             ui_theme_icons._make_svg_icon(ui_theme_icons._QUEUE_DELETE_SVG),
-            self.tr("remove_target_tooltip"),
+            self.tr("remove_target"),
         )
         self.target.item_action_requested.connect(self.request_remove_target)
         if self.target.lineEdit() is not None:
@@ -759,17 +759,15 @@ class GUI(
         "session_validating": ("status_session_validating", "accent"),
         "login": ("status_login", "accent"),
         "checking_user": ("status_checking_user", "accent"),
-        "fetching_posts": ("status_fetching_posts", "accent"),
-        "fetching_reels": ("status_fetching_reels", "accent"),
-        "fetching_tagged": ("status_fetching_tagged", "accent"),
-        "fetching_stories": ("status_fetching_stories", "accent"),
-        "fetching_highlights": ("status_fetching_highlights", "accent"),
+        **{
+            f"fetching_{media.lower()}": ("status_fetching", "accent")
+            for media in tasks_schema.DOWNLOAD_MEDIA_TYPES
+        },
         "fetching_highlight_items": ("status_fetching_highlight_items", "accent"),
-        "preparing_posts": ("status_preparing_posts", "accent"),
-        "preparing_reels": ("status_preparing_reels", "accent"),
-        "preparing_tagged": ("status_preparing_tagged", "accent"),
-        "preparing_stories": ("status_preparing_stories", "accent"),
-        "preparing_highlights": ("status_preparing_highlights", "accent"),
+        **{
+            f"preparing_{media.lower()}": ("status_preparing", "accent")
+            for media in tasks_schema.DOWNLOAD_MEDIA_TYPES
+        },
         "auth_required": ("status_auth_required", "warning"),
         "feedback_required": ("status_feedback_required", "warning"),
         "rate_limited": ("status_rate_limited", "danger"),
@@ -779,21 +777,14 @@ class GUI(
 
     _DOWNLOAD_STATUS_META = {
         "idle": ("status_idle", "muted"),
-        "downloading_posts": ("status_downloading_posts", "accent"),
-        "downloading_reels": ("status_downloading_reels", "accent"),
-        "downloading_tagged": ("status_downloading_tagged", "accent"),
-        "downloading_stories": ("status_downloading_stories", "accent"),
-        "downloading_highlights": ("status_downloading_highlights", "accent"),
+        **{
+            f"downloading_{media.lower()}": ("status_downloading", "accent")
+            for media in tasks_schema.DOWNLOAD_MEDIA_TYPES
+        },
     }
 
     _PREPARE_API_STATUSES = frozenset(
-        {
-            "preparing_posts",
-            "preparing_reels",
-            "preparing_tagged",
-            "preparing_stories",
-            "preparing_highlights",
-        }
+        f"preparing_{media.lower()}" for media in tasks_schema.DOWNLOAD_MEDIA_TYPES
     )
 
     _TERMINAL_API_STATUSES = frozenset(

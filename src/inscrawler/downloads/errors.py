@@ -72,22 +72,14 @@ def handle_error(e):
     return status
 
 
-def _err_for_unavailable_client(target_username, kind):
-    status = (
-        downloads_runtime.runtime.private_client_status
-        if downloads_runtime.runtime.private_client_status
-        != downloads_models.status_code.SUCCESS
-        else downloads_models.status_code.FAILED
-    )
-    if status == downloads_models.status_code.AUTHORIZATION_REQUIRED:
-        message = (
-            f"Authorization required before accessing {kind} for {target_username}"
-        )
-    elif status == downloads_models.status_code.RATE_LIMITED:
-        message = f"Instagram temporarily limited API access before accessing {kind} for {target_username}"
-    else:
-        message = f"Loader client not available for {kind} for {target_username}"
-    result = {"status": status, "message": message}
-    if status == downloads_models.status_code.FAILED:
-        result["blocking_failure"] = True
-    return result
+def _err_for_unavailable_client():
+    """Result fields for a login that failed before the account was opened."""
+    runtime = downloads_runtime.runtime
+    status = runtime.private_client_status
+    if status == downloads_models.status_code.SUCCESS:
+        status = downloads_models.status_code.FAILED
+    return {
+        "status": status,
+        "message": runtime.private_client_message or "Login is not available",
+        "blocking_failure": status == downloads_models.status_code.FAILED,
+    }

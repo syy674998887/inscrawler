@@ -21,8 +21,8 @@ uv run --no-sync inscrawler
 
 Run `uv sync --locked` for initial setup or when updating dependencies. For everyday use, `uv run --no-sync inscrawler` or `.\.venv\Scripts\python.exe -m inscrawler` keeps the existing environment.
 
-1. In **Login Configuration**, enter your Instagram username. Paste the `Cookie` header value from a signed-in browser session or the contents of a Netscape `cookies.txt` export, then click **Save Config**.
-2. Under **Create Task**, enter the target account, choose a media type, and click **Add Task**.
+1. In **Login Settings**, enter your Instagram username. Paste the `Cookie` header value from a logged-in browser or the contents of a Netscape `cookies.txt` export, then click **Save Settings**. **User-Agent** is optional.
+2. Under **Download Task**, enter the target account, choose a media type, and click **Add Task**.
 3. Click **Start Task**. After the first download, **Local Files** opens the selected account's folder.
 
 If you use pip, run `python -m pip install -e .` in an active Python 3.13+ virtual environment and launch with `python -m inscrawler`.
@@ -31,14 +31,15 @@ If you use pip, run `python -m pip install -e .` in an active Python 3.13+ virtu
 
 These instructions describe the source version. For an installed build, check its release notes.
 
-- One instance runs per Windows user. Launching again restores the existing window, even when minimized or hidden in the system tray. Exit the app before switching data directories.
-- **Download Limit** defaults to one media file when enabled. Stories and Highlights stop as soon as they reach the limit. If the next carousel exceeds the remaining allowance, the task ends before downloading it. Queued tasks keep their original limits. Auto Patrol runs independently of this setting.
+- One instance runs per Windows user. Launching again restores the existing window, even when minimized or hidden in the system tray. Exit the app before switching data folders.
+- With **Download Limit** on, a task ends after downloading the set number of items (1 by default). A post counts as 1, even with several files. A Story counts as 1. Items you already have do not count. Queued tasks keep the limit they were added with. Auto Patrol ignores this setting.
+- **Pages to Check** sets how many of the newest pages Auto Patrol checks first. If anything is missing, it continues to the last page and downloads everything missing. Stories and Highlights are always checked in full.
 - Pause or resume the queue and drag pending tasks to reorder them. When you switch tasks or exit, the app finishes the current file first.
-- Enable **iPhone Quality** to download native iPhone media. You can preview photos in the app. For video thumbnails, add `ffmpeg` to your `PATH`. [Download FFmpeg](https://ffmpeg.org/download.html)
-- Receive notifications on your desktop, in Discord, or via Telegram. Each task reads the notification settings when it starts. Discord needs a webhook, and Telegram needs a bot token and chat ID. Without them, no notification is sent. The end-of-queue summary counts successful and deferred regular downloads and uses the notification settings of the last regular download that ran. Auto Patrol reports downloaded updates separately.
-- If you enable **Shut down after queue**, you have 60 seconds to cancel before Windows force-closes open apps and shuts down. If saving tasks fails, inscrawler cancels shutdown and shows an error. Otherwise, unsaved changes in other apps may be lost.
+- Turn on **iPhone Quality** to download native iPhone media. You can preview photos in the app. For video thumbnails, add `ffmpeg` to your `PATH`. [Download FFmpeg](https://ffmpeg.org/download.html)
+- Receive system, Discord, or Telegram notifications. Each task reads the notification settings when it starts. Discord needs a webhook, and Telegram needs a bot token and chat ID. Without them, no notification is sent. The end-of-queue summary counts successful and deferred regular downloads and uses the notification settings of the last regular download that ran. Auto Patrol reports downloaded updates separately.
+- If you turn on **Shut Down After Queue**, you have 60 seconds to cancel before Windows force-closes open apps and shuts down. If saving tasks fails, inscrawler cancels shutdown and shows an error. Otherwise, unsaved changes in other apps may be lost.
 
-The Windows installer keeps settings, sessions, tasks, and downloads in `%LOCALAPPDATA%\inscrawler`, separate from the program files. Upgrading or uninstalling preserves this data. Source checkouts use the project folder and wheel installs use the launch directory. Downloads default to `data/` under that location. Set `INSCRAWLER_HOME` before launch to choose another data directory. [Configuration template](.env.example)
+The Windows installer keeps settings, logins, tasks, and downloads in `%LOCALAPPDATA%\inscrawler`, separate from the program files. Upgrading or uninstalling preserves this data. Source checkouts use the project folder and wheel installs use the launch folder. Downloads default to `data/` under that location. Set `INSCRAWLER_HOME` before launch to choose another data folder. [Settings template](.env.example)
 
 ## Development
 

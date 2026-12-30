@@ -46,7 +46,7 @@ class DesktopController:
     def _refresh_tray_ui(self):
         if self.tray_icon is None:
             return
-        self.tray_icon.setToolTip(self.tr("tray_tooltip"))
+        self.tray_icon.setToolTip(self.tr("app_title"))
         if self.tray_open_action is not None:
             self.tray_open_action.setText(self.tr("tray_open"))
         if self.tray_exit_action is not None:
@@ -56,7 +56,7 @@ class DesktopController:
     def _show_system_notification(self, message):
         tray_icon = self.tray_icon
         if tray_icon is None or not ui_qt.QSystemTrayIcon.supportsMessages():
-            ui_console.print("System notifications are unavailable")
+            ui_console.print("System notifications are not available")
             return
         tray_icon.showMessage(
             "inscrawler",
@@ -91,7 +91,7 @@ class DesktopController:
             behavior_key or self.close_behavior
         )
         if persist and not getattr(self, "_loading_settings", False):
-            self.save_ui_settings()
+            self._save_setting(close_behavior=self.close_behavior)
 
     def set_iphone_support(self, value=None, persist=False):
         self.iphone_support = self._normalize_iphone_support_value(
@@ -99,7 +99,7 @@ class DesktopController:
         )
         downloads_service.config_settings(iphone_support_input=self.iphone_support)
         if persist and not getattr(self, "_loading_settings", False):
-            self.save_iphone_support_setting()
+            self._save_setting(iphone_support=self.iphone_support)
 
     def set_profile_picture_sync_enabled(self, value=None, persist=False):
         self.profile_picture_sync_enabled = self._normalize_iphone_support_value(
@@ -109,7 +109,7 @@ class DesktopController:
             profile_picture_sync_input=self.profile_picture_sync_enabled
         )
         if persist and not getattr(self, "_loading_settings", False):
-            self.save_profile_picture_sync_setting()
+            self._save_setting(profile_picture_sync=self.profile_picture_sync_enabled)
 
     def set_shutdown_after_queue(self, enabled):
         self.shutdown_after_queue = bool(enabled)
@@ -161,7 +161,7 @@ class DesktopController:
 
     def _ensure_system_shutdown_supported(self):
         if os.name != "nt":
-            ui_console.print("Shutdown after completion is only supported on Windows")
+            ui_console.print("Shutdown after the queue is only supported on Windows")
             self._show_message_box(
                 ui_qt.QMessageBox.Icon.Warning,
                 self.tr("dialog_warning_title"),
@@ -179,7 +179,7 @@ class DesktopController:
             if self._console_capture_bridge is not None:
                 self._console_capture_bridge.flush()
             if not self.save_tasks():
-                ui_console.print("Shutdown cancelled because task saving failed")
+                ui_console.print("Shutdown cancelled: some tasks could not be saved")
                 self._show_message_box(
                     ui_qt.QMessageBox.Icon.Critical,
                     self.tr("dialog_error_title"),
@@ -211,7 +211,7 @@ class DesktopController:
         return True
 
     def _cancel_local_shutdown_countdown(self):
-        ui_console.print("Shutdown after completion cancelled")
+        ui_console.print("Shutdown cancelled")
 
     def _open_shutdown_countdown_dialog(self, seconds):
         self.show_from_tray()

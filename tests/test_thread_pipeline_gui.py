@@ -12,6 +12,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QEvent, QObject, Qt, QThread, Signal, Slot
 from PySide6.QtWidgets import QApplication
 
+import inscrawler.tasks.schema as tasks_schema
 import inscrawler.ui.controllers.status as ui_controllers_status
 import inscrawler.ui.i18n.text as ui_i18n_text
 import inscrawler.ui.main_window as ui_main_window
@@ -82,7 +83,7 @@ class _QueuedPipelineReceiver(QObject):
         self._API_STATUS_META = ui_main_window.GUI._API_STATUS_META
         self._DOWNLOAD_STATUS_META = ui_main_window.GUI._DOWNLOAD_STATUS_META
 
-    def tr(self, key):
+    def tr(self, key, **_values):
         return key
 
     @staticmethod
@@ -434,7 +435,7 @@ class ThreadPipelineStateMappingTests(unittest.TestCase):
             _PREPARE_API_STATUSES=ui_main_window.GUI._PREPARE_API_STATUSES,
             _TERMINAL_API_STATUSES=ui_main_window.GUI._TERMINAL_API_STATUSES,
         )
-        target.tr = lambda key: key
+        target.tr = lambda key, **_values: key
         target._download_thread_is_running = lambda: False
         target._patrol_thread_is_running = lambda: False
         target._patrol_thread_is_active = lambda: False
@@ -690,6 +691,30 @@ class ThreadPipelineStateMappingTests(unittest.TestCase):
                 self.assertEqual(pipeline.state["fetch_tone"], "idle")
                 self.assertEqual(pipeline.state["prepare_tone"], "idle")
                 self.assertEqual(pipeline.state["download_tone"], "download")
+
+    def test_cards_name_the_media_type_in_both_languages(self):
+        verbs = {
+            "en": ("Fetching", "Preparing", "Downloading"),
+            "zh": ("获取", "准备", "下载"),
+        }
+        phases = (
+            ("fetching", ui_main_window.GUI._API_STATUS_META),
+            ("preparing", ui_main_window.GUI._API_STATUS_META),
+            ("downloading", ui_main_window.GUI._DOWNLOAD_STATUS_META),
+        )
+        for language, texts in ui_i18n_text.UI_TEXT.items():
+
+            def translate(key, texts=texts, **values):
+                return texts[key].format(**values)
+
+            for media in tasks_schema.DOWNLOAD_MEDIA_TYPES:
+                for (phase, meta), verb in zip(phases, verbs[language]):
+                    status = f"{phase}_{media.lower()}"
+                    with self.subTest(language=language, status=status):
+                        text, _tone, _color = ui_widgets_pipeline._status_display(
+                            status, meta, translate
+                        )
+                        self.assertEqual(text, f"{verb} {media}")
 
     def test_pause_and_stop_are_known_global_states(self):
         for requested_state in ("pause", "stop"):

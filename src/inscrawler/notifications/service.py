@@ -25,9 +25,12 @@ def notify(message, *, background=False, task=None):
     if channel == "system":
         send = partial(_notify_system, message, runtime.system_notification_callback)
     elif channel == "discord" and webhook:
-        send = partial(_notify_discord, message, webhook)
+        payload = {"username": "inscrawler", "content": message}
+        send = partial(_post, "Discord", webhook, payload)
     elif channel == "telegram" and token and chat_id:
-        send = partial(_notify_telegram, message, token, chat_id)
+        url = f"https://api.telegram.org/bot{token}/sendMessage"
+        payload = {"chat_id": chat_id, "text": f"[inscrawler] {message}"}
+        send = partial(_post, "Telegram", url, payload)
     else:
         # A channel whose recipient is not filled in counts as no channel.
         return None
@@ -39,51 +42,28 @@ def notify(message, *, background=False, task=None):
         worker.start()
         return worker
     except RuntimeError as e:
-        diagnostics_console.print(f"Failed to start notification: {type(e).__name__}")
+        diagnostics_console.print(f"Failed to send notification: {type(e).__name__}")
         return None
 
 
 def _notify_system(message, callback):
     if not callable(callback):
-        diagnostics_console.print("System notification callback not configured")
+        diagnostics_console.print("System notifications are not available")
         return
     try:
         callback(str(message))
     except Exception as e:
-        diagnostics_console.print(f"Failed to request system notification: {e}")
+        diagnostics_console.print(f"Failed to send System notification: {e}")
 
 
-def _notify_discord(message, webhook):
+def _post(channel, url, payload):
+    """Send one message; never log the URL, which holds the recipient's secret."""
     try:
-        response = requests.post(
-            webhook,
-            json={"username": "inscrawler", "content": message},
-            timeout=10,
-        )
+        response = requests.post(url, json=payload, timeout=10)
         response.raise_for_status()
-        diagnostics_console.print("Discord notification sent successfully")
+        diagnostics_console.print(f"{channel} notification sent")
     except Exception as e:
         error = type(e).__name__
         if isinstance(e, requests.HTTPError) and e.response is not None:
             error += f" (HTTP {e.response.status_code})"
-        diagnostics_console.print(f"Failed to send Discord notification: {error}")
-
-
-def _notify_telegram(message, bot_token, chat_id):
-    url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
-    try:
-        response = requests.post(
-            url,
-            json={
-                "chat_id": chat_id,
-                "text": f"[inscrawler] {message}",
-            },
-            timeout=10,
-        )
-        response.raise_for_status()
-        diagnostics_console.print("Telegram notification sent successfully")
-    except Exception as e:
-        error = type(e).__name__
-        if isinstance(e, requests.HTTPError) and e.response is not None:
-            error += f" (HTTP {e.response.status_code})"
-        diagnostics_console.print(f"Failed to send Telegram notification: {error}")
+        diagnostics_console.print(f"Failed to send {channel} notification: {error}")

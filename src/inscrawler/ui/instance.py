@@ -14,7 +14,7 @@ def instance_directory() -> Path:
         ui_qt.QStandardPaths.StandardLocation.AppLocalDataLocation
     )
     if not location:
-        raise OSError("No local application data directory")
+        raise OSError("No local application data folder")
     return Path(location)
 
 

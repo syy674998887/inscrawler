@@ -11,7 +11,6 @@ import inscrawler.ui.controllers.patrol as ui_controllers_patrol
 
 DOWNLOAD_SIGNAL_NAMES = (
     "log_signal",
-    "message_signal",
     "image_signal",
     "profile_picture_signal",
     "file_detail_signal",
@@ -20,15 +19,12 @@ DOWNLOAD_SIGNAL_NAMES = (
     "scope_completed_signal",
     "status_signal",
     "download_status_signal",
-    "auth_required_signal",
-    "rate_limited_signal",
-    "iphone_quality_unavailable_signal",
+    "blocked_signal",
     "finished_signal",
     "error_signal",
 )
 
 PATROL_SIGNAL_NAMES = (
-    "message_signal",
     "image_signal",
     "profile_picture_signal",
     "file_activity_signal",
@@ -73,7 +69,7 @@ class ThreadSignalCleanupTests(unittest.TestCase):
             )
 
         thread.log_signal.disconnect.assert_not_called()
-        thread.message_signal.disconnect.assert_called_once_with()
+        thread.image_signal.disconnect.assert_called_once_with()
         self.assertIsNone(target.download_thread)
 
     def test_download_cleanup_disconnects_connected_fallback_log_signal(self):
@@ -114,7 +110,7 @@ class ThreadSignalCleanupTests(unittest.TestCase):
             ui_controllers_patrol.PatrolController._cleanup_patrol_thread(target)
 
         thread.log_signal.disconnect.assert_not_called()
-        thread.message_signal.disconnect.assert_called_once_with()
+        thread.image_signal.disconnect.assert_called_once_with()
         self.assertIsNone(target.patrol_thread)
 
     def test_patrol_cleanup_disconnects_connected_fallback_log_signal(self):

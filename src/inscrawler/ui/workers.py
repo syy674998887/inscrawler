@@ -15,10 +15,15 @@ import inscrawler.ui.console as ui_console
 import inscrawler.ui.qt as ui_qt
 
 
+def _notify_result(translate, key, **values):
+    """Send a finished task's result before the next task or summary starts."""
+    if translate is not None:
+        notifications_service.notify(translate(key, **values))
+
+
 class DownloadThread(ui_qt.QThread):
     """下载线程 - 避免GUI阻塞"""
 
-    message_signal = ui_qt.Signal(str)
     image_signal = ui_qt.Signal(str)  # 新下载的图片路径
     profile_picture_signal = ui_qt.Signal(str, str)  # 账号头像更新：(username, path)
     file_detail_signal = ui_qt.Signal(dict)  # 新下载文件的结构化详情
@@ -27,9 +32,7 @@ class DownloadThread(ui_qt.QThread):
     scope_completed_signal = ui_qt.Signal(dict)  # 一个 page/full scope 完整处理完成
     status_signal = ui_qt.Signal(str)  # API/准备状态信号（fetch/prepare/auth/idle）
     download_status_signal = ui_qt.Signal(str)  # 下载状态信号（右侧：CDN 下载阶段）
-    auth_required_signal = ui_qt.Signal(str)
-    rate_limited_signal = ui_qt.Signal(str)
-    iphone_quality_unavailable_signal = ui_qt.Signal(str)
+    blocked_signal = ui_qt.Signal(str, str)  # 暂停队列的失败：(结果状态, 原因)
     finished_signal = ui_qt.Signal(object)
     error_signal = ui_qt.Signal(str)
     log_signal = ui_qt.Signal(str)  # 日志信号
@@ -45,6 +48,7 @@ class DownloadThread(ui_qt.QThread):
         task_id=None,
         risk_run_id=None,
         queue_completed_before=None,
+        translate=None,
     ):
         super().__init__()
         self.username = username
@@ -56,6 +60,7 @@ class DownloadThread(ui_qt.QThread):
         self.task_id = task_id
         self.risk_run_id = risk_run_id
         self.queue_completed_before = queue_completed_before
+        self._translate = translate
         self._gui_log_signal_connected = False
 
     def run(self):
@@ -79,26 +84,21 @@ class DownloadThread(ui_qt.QThread):
             message = result.get("message", "Unknown error")
 
             if status == downloads_models.status_code.SUCCESS:
-                downloaded_count = result.get("downloaded_count", 0)
-                self.message_signal.emit(
-                    f"@{self.username} download completed ({self.download_media_type.capitalize()})"
+                _notify_result(
+                    self._translate,
+                    "notify_download_complete",
+                    username=self.username,
+                    media=self.download_media_type.capitalize(),
                 )
-                self.message_signal.emit(f"Downloaded {downloaded_count} items")
                 self.finished_signal.emit(result)
             elif status == downloads_models.status_code.STOPPED:
                 self.finished_signal.emit(result)
             elif result.get("blocking_failure"):
                 self.finished_signal.emit(result)
-            elif status == downloads_models.status_code.AUTHORIZATION_REQUIRED:
-                self.auth_required_signal.emit(message)
-            elif status == downloads_models.status_code.RATE_LIMITED:
-                self.rate_limited_signal.emit(message)
-            elif status == downloads_models.status_code.IPHONE_QUALITY_UNAVAILABLE:
-                self.iphone_quality_unavailable_signal.emit(message)
-            elif status == downloads_models.status_code.USER_NOT_FOUND:
-                self.error_signal.emit(f"Account not found: {message}")
+            elif status in downloads_models._QUEUE_BLOCKING_STATUSES:
+                self.blocked_signal.emit(status, message)
             else:
-                self.error_signal.emit(f"Download failed: {message}")
+                self.error_signal.emit(message)
 
         except downloads_models.DownloadStopRequested:
             self.finished_signal.emit(
@@ -109,13 +109,12 @@ class DownloadThread(ui_qt.QThread):
                 }
             )
         except Exception as e:
-            self.error_signal.emit(f"Download failed: {str(e)}")
+            self.error_signal.emit(f"Download failed for @{self.username}: {e}")
 
 
 class PatrolThread(ui_qt.QThread):
     """Run one serial patrol pass over an immutable target snapshot."""
 
-    message_signal = ui_qt.Signal(str)
     image_signal = ui_qt.Signal(str)
     profile_picture_signal = ui_qt.Signal(str, str)
     file_activity_signal = ui_qt.Signal(dict)
@@ -135,6 +134,7 @@ class PatrolThread(ui_qt.QThread):
         delay_before_first_target=False,
         patrol_task_id=None,
         target_indexes=None,
+        translate=None,
     ):
         super().__init__()
         raw_targets = tuple(targets or ())
@@ -174,6 +174,7 @@ class PatrolThread(ui_qt.QThread):
                 raise ValueError("page_limit is only valid for paged patrols")
             self.page_limit = None
         self.delay_before_first_target = bool(delay_before_first_target)
+        self._translate = translate
         self._target_capture = None
         self._gui_log_signal_connected = False
 
@@ -306,13 +307,6 @@ class PatrolThread(ui_qt.QThread):
             if downloads_control.is_stop_requested():
                 raise downloads_models.DownloadStopRequested()
 
-            start_message = (
-                f"Starting patrol: {len(self.targets)} target(s), "
-                f"{self.download_media_type.capitalize()}"
-            )
-            if self.page_limit is not None:
-                start_message += f", detection pages {self.page_limit}"
-            self.message_signal.emit(start_message)
             patrol_kwargs = {
                 "target_event_callback": self._handle_target_event,
             }
@@ -337,8 +331,8 @@ class PatrolThread(ui_qt.QThread):
                 final_result.get("status") == downloads_models.status_code.SUCCESS
                 and downloaded_count
             ):
-                notifications_service.notify(
-                    f"Patrol completed: downloaded {downloaded_count} update(s)"
+                _notify_result(
+                    self._translate, "notify_patrol_complete", count=downloaded_count
                 )
         except downloads_models.DownloadStopRequested:
             final_result = {

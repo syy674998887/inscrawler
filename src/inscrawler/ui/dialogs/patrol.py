@@ -151,8 +151,8 @@ class AutoPatrolTaskDialog(ui_qt.QDialog):
         super().done(result)
 
     def _retranslate(self):
-        self.setWindowTitle(self._window.tr("patrol_task_title"))
-        self._type_caption.setText(self._window.tr("patrol_media_type_label"))
+        self.setWindowTitle(self._window.tr("task_details_title"))
+        self._type_caption.setText(self._window.tr("media_type_label"))
         self._targets_caption.setText(self._window.tr("patrol_target_count_label"))
         self._created_caption.setText(self._window.tr("log_created_at_label"))
         self._log_header.setText(self._window.tr("log_pane_title"))

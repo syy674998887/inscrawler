@@ -93,14 +93,16 @@ class _PipelineNodeFrame(ui_qt.QFrame):
             )
 
 
-def _pipeline_api_display(api_status, api_status_meta, translate):
-    text_key, color_key = api_status_meta.get(api_status, ("status_idle", "muted"))
+def _status_display(status, status_meta, translate):
+    text_key, color_key = status_meta.get(status, ("status_idle", "muted"))
     tone = {
         "accent": "active",
         "warning": "warning",
         "danger": "danger",
     }.get(color_key, "idle")
-    return translate(text_key), tone, color_key
+    # Only texts for statuses such as "fetching_posts" show the media name.
+    media = status.rpartition("_")[2].capitalize()
+    return translate(text_key, media=media), tone, color_key
 
 
 def _thread_pipeline_accessible_value(primary, detail):
@@ -150,11 +152,12 @@ def _build_thread_pipeline_state(
     }
 
     if stopping:
+        stop_text = translate("pipeline_state_stopping")
         state.update(
             {
-                "fetch_status": translate("pipeline_state_stop_fetch"),
-                "prepare_status": translate("pipeline_state_stop_prepare"),
-                "download_status": translate("pipeline_state_stop_download"),
+                "fetch_status": stop_text,
+                "prepare_status": stop_text,
+                "download_status": translate("pipeline_state_finishing_file"),
                 "fetch_tone": "warning",
                 "prepare_tone": "warning",
                 "download_tone": "warning",
@@ -175,7 +178,7 @@ def _build_thread_pipeline_state(
         )
         return state
 
-    api_text, api_tone, api_color_key = _pipeline_api_display(
+    api_text, api_tone, api_color_key = _status_display(
         api_status, api_status_meta, translate
     )
     if phase == "download":
@@ -183,10 +186,9 @@ def _build_thread_pipeline_state(
             state["download_status"] = api_text
             state["download_tone"] = api_tone
         elif download_status != "idle":
-            text_key, _ = download_status_meta.get(
-                download_status, ("status_idle", "muted")
+            state["download_status"], _, _ = _status_display(
+                download_status, download_status_meta, translate
             )
-            state["download_status"] = translate(text_key)
             state["download_tone"] = "download"
     elif phase == "prepare" and api_status != "idle":
         state["prepare_status"] = api_text
@@ -195,7 +197,7 @@ def _build_thread_pipeline_state(
         state["fetch_status"] = api_text
         state["fetch_tone"] = api_tone
     elif running:
-        state["fetch_status"] = translate("pipeline_state_waiting_phase")
+        state["fetch_status"] = translate("pipeline_state_waiting")
     return state
 
 

@@ -94,9 +94,7 @@ class VideoThumbnailTask(ui_qt.QRunnable):
                 error = "generation timed out"
             stderr = stderr_bytes.decode("utf-8", errors="replace").strip()
             if not error and process.returncode != 0:
-                error = (
-                    stderr or f"video processor exited with code {process.returncode}"
-                )
+                error = stderr or f"ffmpeg exited with code {process.returncode}"
             elif not error and not stdout:
                 error = stderr or "no image data was produced"
             elif not error:
@@ -130,9 +128,7 @@ class VideoThumbnailExtractor(ui_qt.QObject):
     def request(self, video_path, cache_key, owner):
         label = self._video_label(video_path)
         if not self._ffmpeg_path:
-            ui_console.print(
-                f"Video thumbnail failed: {label}; video processor not found"
-            )
+            ui_console.print(f"Video thumbnail failed: {label}; ffmpeg is not in PATH")
             self.thumbnail_ready.emit(video_path, cache_key, ui_qt.QPixmap())
             return False
         if cache_key in self._tasks:

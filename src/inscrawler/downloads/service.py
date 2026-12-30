@@ -15,7 +15,6 @@ import inscrawler.downloads.posts as downloads_posts
 import inscrawler.downloads.runtime as downloads_runtime
 import inscrawler.downloads.stories as downloads_stories
 import inscrawler.instagram.session as instagram_session
-import inscrawler.notifications.service as notifications_service
 import inscrawler.paths as app_paths
 
 
@@ -129,11 +128,10 @@ def _download_user_content_impl(
         downloads_runtime.runtime.active_task_id = str(task_id_override).strip() or None
 
     if not target_username:
-        diagnostics_console.print("Target username is required")
         downloads_runtime.runtime.active_task_id = None
         return {
             "status": downloads_models.status_code.FAILED,
-            "message": "Target username is required",
+            "message": "Target account is missing",
         }
 
     try:
@@ -168,31 +166,28 @@ def _download_user_content_impl(
                 media_request_cap=media_request_cap,
             )
         else:
-            diagnostics_console.print(f"Unknown download type: {download_media_type}")
             return {
                 "status": downloads_models.status_code.FAILED,
-                "message": f"Unknown download type: {download_media_type}",
+                "message": f"Unknown media type: {download_media_type}",
             }
 
         if result is None:
             return {
                 "status": downloads_models.status_code.FAILED,
-                "message": f"Download function returned None for {target_username}",
+                "message": f"Download returned no result for @{target_username}",
             }
         if not isinstance(result, dict):
             return {
                 "status": downloads_models.status_code.FAILED,
-                "message": f"Download function returned unexpected type: {type(result)}",
+                "message": f"Download returned an unexpected type: {type(result)}",
             }
         if result.get("status") != downloads_models.status_code.SUCCESS:
             return result
 
         downloaded_count = result.get("downloaded_count", 0)
         diagnostics_console.print(
-            f"Download completed for @{target_username} ({download_media_type.capitalize()})"
-        )
-        notifications_service.notify(
-            f"@{target_username} download completed ({download_media_type.capitalize()})"
+            f"Download completed: @{target_username} "
+            f"{download_media_type.capitalize()}, {downloaded_count} item(s)"
         )
         final_result = dict(result)
         final_result.update(
@@ -208,41 +203,23 @@ def _download_user_content_impl(
 
     except downloads_models.DownloadStopRequested as e:
         diagnostics_console.print(
-            f"Download stopped for @{target_username} ({download_media_type.capitalize()})"
+            f"Download stopped: @{target_username} {download_media_type.capitalize()}"
         )
         stopped_result = {
             "status": downloads_models.status_code.STOPPED,
             "message": f"Download stopped for @{target_username}",
             "downloaded_count": max(0, int(getattr(e, "downloaded_count", 0))),
         }
-        for field in ("scope_completed_count", "media_request_count"):
-            if hasattr(e, field):
-                stopped_result[field] = max(0, int(getattr(e, field, 0)))
-        return stopped_result
-    except downloads_models.IPhoneQualityUnavailable as e:
-        status = downloads_errors.handle_error(e)
-        if status == downloads_models.status_code.RATE_LIMITED:
-            diagnostics_console.print(
-                f"Instagram API rate limited while downloading @{target_username}: {e}"
+        if hasattr(e, "scope_completed_count"):
+            stopped_result["scope_completed_count"] = max(
+                0, int(e.scope_completed_count)
             )
-            return {
-                "status": status,
-                "message": f"Instagram temporarily limited API access: {e}",
-                "downloaded_count": 0,
-            }
-        diagnostics_console.print(
-            f"iPhone quality unavailable for @{target_username}: {e}"
-        )
-        return {
-            "status": downloads_models.status_code.IPHONE_QUALITY_UNAVAILABLE,
-            "message": f"iPhone quality unavailable: {e}",
-            "downloaded_count": 0,
-        }
+        return stopped_result
     except Exception as e:
-        diagnostics_console.print(f"Download failed for @{target_username}: {e}")
         return {
             "status": downloads_errors.handle_error(e),
-            "message": f"Download failed: {e}",
+            "message": f"Download failed for @{target_username}: {e}",
+            "downloaded_count": 0,
         }
     finally:
         downloads_runtime.runtime.active_task_id = None

@@ -64,13 +64,13 @@ def wait_if_paused():
             and not downloads_runtime.runtime.stop_requested
         ):
             if not logged:
-                diagnostics_console.print("Download paused")
+                diagnostics_console.print("Task paused")
                 logged = True
             downloads_runtime.runtime.pause_condition.wait(timeout=0.25)
         if downloads_runtime.runtime.stop_requested:
             raise downloads_models.DownloadStopRequested()
     if logged:
-        diagnostics_console.print("Download resumed")
+        diagnostics_console.print("Task resumed")
 
 
 def delay(kind: str = "request"):

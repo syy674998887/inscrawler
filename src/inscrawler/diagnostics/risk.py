@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 import inscrawler.diagnostics.classification as diagnostics_classification
 import inscrawler.diagnostics.console as diagnostics_console
 
-_RISK_STRATEGY_VERSION = "RC-19"
+_RISK_STRATEGY_VERSION = "RC-20"
 
 
 _PROCESS_RISK_RUN_ID = uuid.uuid4().hex[:8]

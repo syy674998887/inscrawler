@@ -931,7 +931,7 @@ class TaskQueueQtTests(unittest.TestCase):
         self.assertIsNone(target._queue_handoff_target_id)
         self.assertEqual(target.queue_completed, 0)
         self.assertIsNone(target.current_queue_index)
-        log.assert_called_once_with("Task queue cleared (2 items)")
+        log.assert_called_once_with("Queue cleared: 2 task(s)")
 
 
 class QueueEligibilityTests(unittest.TestCase):
@@ -1486,7 +1486,6 @@ class SerialQueueControlTests(unittest.TestCase):
                 "completion_reason": "media_request_cap",
                 "downloaded_count": 2,
                 "scope_completed_count": 0,
-                "media_request_count": 2,
             },
         )
 
@@ -1532,9 +1531,9 @@ class SerialQueueControlTests(unittest.TestCase):
             risk_run_id="run1234",
             queue_completed_before=4,
         )
-        rate_limits = []
+        blocked = []
         errors = []
-        thread.rate_limited_signal.connect(rate_limits.append)
+        thread.blocked_signal.connect(lambda *values: blocked.append(values))
         thread.error_signal.connect(errors.append)
 
         with patch.object(
@@ -1548,7 +1547,15 @@ class SerialQueueControlTests(unittest.TestCase):
         ) as worker:
             thread.run()
 
-        self.assertEqual(rate_limits, ["Instagram API returned HTTP 429"])
+        self.assertEqual(
+            blocked,
+            [
+                (
+                    downloads_models.status_code.RATE_LIMITED,
+                    "Instagram API returned HTTP 429",
+                )
+            ],
+        )
         self.assertEqual(errors, [])
         self.assertEqual(worker.call_args.kwargs["risk_run_id"], "run1234")
         self.assertEqual(worker.call_args.kwargs["queue_completed_before"], 4)

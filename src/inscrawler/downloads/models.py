@@ -17,6 +17,14 @@ class status_code:
     STOPPED = "stopped"
 
 
+# The next task would fail the same way, so these results pause the whole queue.
+_QUEUE_BLOCKING_STATUSES = (
+    status_code.AUTHORIZATION_REQUIRED,
+    status_code.RATE_LIMITED,
+    status_code.IPHONE_QUALITY_UNAVAILABLE,
+)
+
+
 class DownloadStopRequested(Exception):
     pass
 
@@ -50,31 +58,3 @@ class PreparedFile:
     source: str = "standard"
     media_kind: str | None = None
     desc: str = "media"
-
-
-class _MediaRequestBudget:
-    """Per-run budget for ordinary serial media-file transfers."""
-
-    def __init__(self, limit=None):
-        try:
-            normalized = int(limit) if limit is not None else None
-        except (TypeError, ValueError):
-            normalized = None
-        self.limit = normalized if normalized is not None and normalized > 0 else None
-        self.used = 0
-
-    @property
-    def exhausted(self):
-        return self.limit is not None and self.used >= self.limit
-
-    def can_fit(self, request_count):
-        try:
-            count = max(0, int(request_count))
-        except (TypeError, ValueError):
-            return False
-        return self.limit is None or self.used + count <= self.limit
-
-    def consume(self):
-        if not self.can_fit(1):
-            raise DownloadStopRequested("Download limit reached")
-        self.used += 1

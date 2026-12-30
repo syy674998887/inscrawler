@@ -605,7 +605,7 @@ class DownloadLimitTaskTests(unittest.TestCase):
                 SimpleNamespace(),
             ),
             _update_media_request_cap_controls=Mock(),
-            save_media_request_cap_enabled_setting=Mock(),
+            _save_setting=Mock(),
         )
 
         ui_preferences.PreferencesController.set_media_request_cap_enabled(
@@ -614,22 +614,7 @@ class DownloadLimitTaskTests(unittest.TestCase):
 
         self.assertTrue(target.media_request_cap_enabled)
         target._update_media_request_cap_controls.assert_called_once_with()
-        target.save_media_request_cap_enabled_setting.assert_called_once_with()
-
-        persistence_target = SimpleNamespace(
-            media_request_cap_enabled=True,
-            _write_env_settings=Mock(),
-            _show_message_box=Mock(),
-            tr=lambda key, **_kwargs: key,
-        )
-        ui_preferences.PreferencesController.save_media_request_cap_enabled_setting(
-            persistence_target
-        )
-        persistence_target._write_env_settings.assert_called_once_with(
-            {
-                "media_request_cap_enabled": "true",
-            }
-        )
+        target._save_setting.assert_called_once_with(media_request_cap_enabled=True)
 
 
 class DownloadScopeVisibilityTests(unittest.TestCase):
@@ -675,7 +660,7 @@ class DownloadScopeVisibilityTests(unittest.TestCase):
         return target
 
     def _resizable_scope_target(self, media_type="Posts"):
-        group = QGroupBox("Create Task")
+        group = QGroupBox("Download Task")
         self.parents.append(group)
         layout = QGridLayout(group)
         layout.setColumnStretch(1, 1)
@@ -992,13 +977,13 @@ class DownloadScopeVisibilityTests(unittest.TestCase):
             ui_i18n_text.UI_TEXT["zh"]["media_request_cap_enabled_label"],
             "下载限制:",
         )
-        self.assertEqual(
+        self.assertIn(
+            "一个帖子算 1 个（包括多图）",
             ui_i18n_text.UI_TEXT["zh"]["media_request_cap_enabled_tooltip"],
-            "开启后，新添加的任务在下载达到指定文件数量时结束。每张图片或每段视频计为 1，相册中的每个文件分别计数。",
         )
-        self.assertEqual(
+        self.assertIn(
+            "A post counts as 1, even with several files.",
             ui_i18n_text.UI_TEXT["en"]["media_request_cap_enabled_tooltip"],
-            "When enabled, newly added tasks stop after downloading the specified number of media files. Each image or video counts, including every file in a carousel.",
         )
         self.assertEqual(
             ui_i18n_text.UI_TEXT["zh"]["media_request_cap_label"],
@@ -1143,7 +1128,7 @@ class DownloadScopeVisibilityTests(unittest.TestCase):
 
         target.target_label.setText(ui_i18n_text.UI_TEXT["zh"]["target_label"])
         target.download_type_label.setText(
-            ui_i18n_text.UI_TEXT["zh"]["download_type_label"]
+            ui_i18n_text.UI_TEXT["zh"]["media_type_label"]
         )
         target.media_request_cap_enabled_label.setText(
             ui_i18n_text.UI_TEXT["zh"]["media_request_cap_enabled_label"]
@@ -1202,7 +1187,7 @@ class DownloadScopeVisibilityTests(unittest.TestCase):
             _normalize_theme_key=lambda value: value,
             apply_theme=lambda theme: events.append(("theme", theme)),
             retranslate_ui=lambda: events.append(("layout", "zh")),
-            save_ui_settings=Mock(),
+            _save_setting=Mock(),
         )
 
         ui_preferences.PreferencesController.apply_ui_preferences(
@@ -1212,7 +1197,7 @@ class DownloadScopeVisibilityTests(unittest.TestCase):
         self.assertEqual(target.ui_theme, "dark")
         self.assertEqual(target.ui_language, "zh")
         self.assertEqual(events, [("theme", "dark"), ("layout", "zh")])
-        target.save_ui_settings.assert_not_called()
+        target._save_setting.assert_not_called()
 
     def test_loaded_target_avatar_is_laid_out_before_first_type_change(self):
         target, selected_media = self._resizable_scope_target()

@@ -54,7 +54,7 @@ def _test_login_current_user(context):
         return None
     expected_id = context.user_id
     if not expected_id:
-        raise LoginRequiredException("Cookie session has no authenticated user ID.")
+        raise LoginRequiredException("The Cookie has no user ID.")
     data = context.get_iphone_json(
         path="api/v1/accounts/current_user/", params={"edit": "true"}
     )
@@ -65,9 +65,7 @@ def _test_login_current_user(context):
     if not isinstance(username, str) or not username.strip():
         raise BadResponseException("Instagram did not return a current username.")
     if _user_id(user.get("pk")) != str(expected_id):
-        raise LoginRequiredException(
-            "Authenticated user ID does not match the Cookie session."
-        )
+        raise LoginRequiredException("The logged-in user ID does not match the Cookie.")
 
     # The following authenticated homepage may refresh cookies. Give existing
     # cookies the same domain as Set-Cookie, avoiding duplicate unscoped names.

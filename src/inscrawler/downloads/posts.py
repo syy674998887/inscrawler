@@ -15,7 +15,7 @@ from instaloader.exceptions import (
 
 import inscrawler.diagnostics.console as diagnostics_console
 import inscrawler.diagnostics.risk as diagnostics_risk
-import inscrawler.downloads.avatar as downloads_avatar
+import inscrawler.downloads.accounts as downloads_accounts
 import inscrawler.downloads.checkpoints as downloads_checkpoints
 import inscrawler.downloads.control as downloads_control
 import inscrawler.downloads.errors as downloads_errors
@@ -25,7 +25,6 @@ import inscrawler.downloads.models as downloads_models
 import inscrawler.downloads.results as downloads_results
 import inscrawler.downloads.runtime as downloads_runtime
 import inscrawler.downloads.transfer as downloads_transfer
-import inscrawler.instagram.profile as instagram_profile
 import inscrawler.instagram.reels as instagram_reels
 import inscrawler.instagram.session as instagram_session
 
@@ -40,7 +39,6 @@ def _positive_page_limit(value):
 def download_post_pages(target_username, kind, page_limit, media_request_cap=None):
     """Download ordinary post-like content in complete remote response pages."""
     page_limit = _positive_page_limit(page_limit)
-    budget = downloads_models._MediaRequestBudget(media_request_cap)
     downloaded = completed_pages = 0
     iterator = None
     replay_current = False
@@ -51,24 +49,18 @@ def download_post_pages(target_username, kind, page_limit, media_request_cap=Non
             message,
             downloaded,
             scope_completed_count=completed_pages,
-            budget=budget,
             **details,
         )
 
     L = instagram_session.get_loader()
     if L is None:
-        result = downloads_errors._err_for_unavailable_client(target_username, kind)
-        return page_result(
-            result["status"],
-            result["message"],
-            blocking_failure=result.get("blocking_failure", False),
-        )
+        return page_result(**downloads_errors._err_for_unavailable_client())
 
     def save_cursor(replay):
         try:
             instagram_reels._node_page_state(iterator)
         except InvalidArgumentException as e:
-            diagnostics_console.print(f"Not saving invalid {kind} page cursor: {e}")
+            diagnostics_console.print(f"Not saving invalid {kind} resume cursor: {e}")
             return False
         return downloads_checkpoints._save_resume_checkpoint(
             iterator,
@@ -82,30 +74,21 @@ def download_post_pages(target_username, kind, page_limit, media_request_cap=Non
         diagnostics_risk._risk_api(f"{kind}_web")
         return instagram_reels._ordinary_post_iterator(profile, kind)
 
-    def cap_completed(message):
-        diagnostics_console.print(message)
-        downloads_checkpoints._delete_resume_checkpoint(kind, log=True)
-        return page_result(
-            downloads_models.status_code.SUCCESS,
-            message,
-            completion_reason="media_request_cap",
+    def limit_reached():
+        return downloads_results._limit_reached(downloaded, media_request_cap)
+
+    def limit_completed():
+        result = downloads_results._limit_result(
+            target_username, downloaded, scope_completed_count=completed_pages
         )
+        downloads_checkpoints._delete_resume_checkpoint(kind, log=True)
+        return result
 
     try:
-        profile = instagram_profile.resolve_profile(L, target_username)
-        if profile is None:
-            return page_result(
-                downloads_models.status_code.USER_NOT_FOUND,
-                f"User @{target_username} does not exist",
-            )
-        accessible = instagram_profile._ensure_accessible(L, profile)
-        if accessible:
-            return page_result(
-                accessible,
-                f"Cannot access @{target_username} ({accessible})",
-            )
+        profile, failure = downloads_accounts.open_account(L, target_username)
+        if failure is not None:
+            return page_result(*failure)
 
-        downloads_avatar.sync_profile_picture_best_effort(L, profile, target_username)
         save_folder = downloads_files.build_save_path(target_username, kind)
         os.makedirs(save_folder, exist_ok=True)
 
@@ -130,7 +113,7 @@ def download_post_pages(target_username, kind, page_limit, media_request_cap=Non
                             instagram_reels._node_page_state(iterator)
                         except InvalidArgumentException as e:
                             diagnostics_console.print(
-                                f"Discarding invalid saved {kind} cursor: {e}"
+                                f"Discarding invalid {kind} resume cursor: {e}"
                             )
                             downloads_checkpoints._delete_resume_checkpoint(kind)
                             resumed = False
@@ -147,18 +130,16 @@ def download_post_pages(target_username, kind, page_limit, media_request_cap=Non
             s = downloads_errors.handle_error(e)
             return page_result(
                 s,
-                f"Error opening {kind} page source for {target_username}: {e}",
+                f"Error opening {kind} page source for @{target_username}: {e}",
             )
 
         while completed_pages < page_limit:
             downloads_control.wait_if_paused()
-            if budget.exhausted:
+            if limit_reached():
                 if instagram_reels._node_page_has_unconsumed_item(
                     iterator
                 ) or instagram_reels._node_page_has_next_response(iterator):
-                    return cap_completed(
-                        f"Download limit reached for @{target_username} ({kind})",
-                    )
+                    return limit_completed()
                 break
 
             previous_total_index = None
@@ -182,7 +163,7 @@ def download_post_pages(target_username, kind, page_limit, media_request_cap=Non
                     save_cursor(True)
                 return page_result(
                     downloads_models.status_code.FAILED,
-                    f"Post changed while opening a {kind} page for {target_username}: {e}",
+                    f"Post changed while opening a {kind} page for @{target_username}: {e}",
                 )
             except Exception as e:
                 s = downloads_errors.handle_error(e)
@@ -194,7 +175,7 @@ def download_post_pages(target_username, kind, page_limit, media_request_cap=Non
                     )
                 return page_result(
                     s,
-                    f"Error fetching {kind} page for {target_username}: {e}",
+                    f"Error fetching {kind} page for @{target_username}: {e}",
                 )
 
             if first_item is instagram_reels._NO_PAGE_ITEM:
@@ -226,7 +207,7 @@ def download_post_pages(target_username, kind, page_limit, media_request_cap=Non
                         save_cursor(True)
                         return page_result(
                             downloads_models.status_code.FAILED,
-                            f"Post changed while consuming {kind} page for {target_username}: {e}",
+                            f"Post changed while consuming {kind} page for @{target_username}: {e}",
                         )
                     except Exception as e:
                         s = downloads_errors.handle_error(e)
@@ -238,7 +219,7 @@ def download_post_pages(target_username, kind, page_limit, media_request_cap=Non
                         )
                         return page_result(
                             s,
-                            f"Error consuming {kind} page for {target_username}: {e}",
+                            f"Error consuming {kind} page for @{target_username}: {e}",
                         )
 
                 candidate = pending_item
@@ -261,11 +242,8 @@ def download_post_pages(target_username, kind, page_limit, media_request_cap=Non
                         ):
                             replay_current = False
                             continue
-                        if budget.exhausted:
-                            return cap_completed(
-                                f"Download limit reached before Reel detail for "
-                                f"@{target_username}",
-                            )
+                        if limit_reached():
+                            return limit_completed()
                         shortcode = instagram_reels._raw_reel_shortcode(candidate)
                         if shortcode is None:
                             raise BadResponseException(
@@ -291,7 +269,7 @@ def download_post_pages(target_username, kind, page_limit, media_request_cap=Non
                     paths = downloads_files.generate_filenames_post(post, save_folder)
                     if not paths:
                         raise BadResponseException(
-                            f"Unable to derive local filenames for {kind} item."
+                            f"Failed to generate filenames for a {kind} item."
                         )
                     already_downloaded = (
                         downloads_files._is_reel_already_downloaded(
@@ -303,11 +281,8 @@ def download_post_pages(target_username, kind, page_limit, media_request_cap=Non
                     if already_downloaded:
                         replay_current = False
                         continue
-                    if not budget.can_fit(len(paths)):
-                        return cap_completed(
-                            f"Download limit cannot fit the next {kind} item "
-                            f"for @{target_username} ({len(paths)} file request(s) needed)",
-                        )
+                    if limit_reached():
+                        return limit_completed()
 
                     downloads_control.wait_if_paused()
                     with downloads_runtime.runtime.api_lock:
@@ -322,7 +297,6 @@ def download_post_pages(target_username, kind, page_limit, media_request_cap=Non
                                 post,
                                 paths,
                                 download_category=kind,
-                                request_budget=budget,
                             )
                             if ok:
                                 downloaded += 1
@@ -338,7 +312,7 @@ def download_post_pages(target_username, kind, page_limit, media_request_cap=Non
                         save_cursor(True)
                         return page_result(
                             downloads_models.status_code.FAILED,
-                            f"Failed downloading a {kind} item for @{target_username}",
+                            f"Failed to download a {kind} item for @{target_username}",
                             download_failed_count=1,
                         )
                 except downloads_models.DownloadStopRequested:
@@ -348,7 +322,7 @@ def download_post_pages(target_username, kind, page_limit, media_request_cap=Non
                     save_cursor(True)
                     return page_result(
                         s,
-                        f"Error processing {kind} item for {target_username}: {e}",
+                        f"Error processing {kind} item for @{target_username}: {e}",
                         download_failed_count=1,
                     )
 
@@ -364,7 +338,7 @@ def download_post_pages(target_username, kind, page_limit, media_request_cap=Non
                     return page_result(
                         downloads_models.status_code.FAILED,
                         f"Completed a {kind} page for @{target_username}, but "
-                        "failed to save its page-boundary cursor",
+                        "failed to save its resume cursor",
                     )
 
             completed_pages += 1
@@ -378,11 +352,9 @@ def download_post_pages(target_username, kind, page_limit, media_request_cap=Non
             )
             replay_current = False
 
-            if budget.exhausted and completed_pages < page_limit:
+            if limit_reached() and completed_pages < page_limit:
                 if instagram_reels._node_page_has_next_response(iterator):
-                    return cap_completed(
-                        f"Download limit reached for @{target_username} ({kind})",
-                    )
+                    return limit_completed()
                 break
 
         downloads_checkpoints._delete_resume_checkpoint(kind, log=True)
@@ -399,11 +371,10 @@ def download_post_pages(target_username, kind, page_limit, media_request_cap=Non
             return page_result(
                 downloads_models.status_code.FAILED,
                 f"Download stopped for @{target_username} ({kind}), but failed "
-                "to save its resumable cursor",
+                "to save its resume cursor",
             )
         e.downloaded_count = downloaded
         e.scope_completed_count = completed_pages
-        e.media_request_count = budget.used
         raise
     finally:
         downloads_events.emit_download_status("idle")
@@ -421,19 +392,15 @@ def download_posts(
     download_failed = 0
     L = instagram_session.get_loader()
     if L is None:
-        result = downloads_errors._err_for_unavailable_client(target_username, kind)
         return downloads_results._content_result(
-            result["status"],
-            result["message"],
-            patrol_mode=True,
-            blocking_failure=result.get("blocking_failure", False),
+            **downloads_errors._err_for_unavailable_client(), patrol_mode=True
         )
 
     def save_patrol_cursor(replay):
         try:
             instagram_reels._node_page_state(iterator)
         except InvalidArgumentException as e:
-            diagnostics_console.print(f"Not saving invalid {kind} patrol cursor: {e}")
+            diagnostics_console.print(f"Not saving invalid {kind} resume cursor: {e}")
             return False
         return downloads_checkpoints._save_resume_checkpoint(
             iterator,
@@ -444,23 +411,9 @@ def download_posts(
 
     iterator = None
     try:
-        profile = instagram_profile.resolve_profile(L, target_username)
-        if profile is None:
-            return downloads_results._content_result(
-                downloads_models.status_code.USER_NOT_FOUND,
-                f"User @{target_username} does not exist",
-                patrol_mode=True,
-            )
-
-        accessible = instagram_profile._ensure_accessible(L, profile)
-        if accessible:
-            return downloads_results._content_result(
-                accessible,
-                f"Cannot access @{target_username} ({accessible})",
-                patrol_mode=True,
-            )
-
-        downloads_avatar.sync_profile_picture_best_effort(L, profile, target_username)
+        profile, failure = downloads_accounts.open_account(L, target_username)
+        if failure is not None:
+            return downloads_results._content_result(*failure, patrol_mode=True)
 
         save_folder = downloads_files.build_save_path(target_username, kind)
         os.makedirs(save_folder, exist_ok=True)
@@ -497,7 +450,7 @@ def download_posts(
                             instagram_reels._node_page_state(iterator)
                         except InvalidArgumentException as e:
                             diagnostics_console.print(
-                                f"Discarding invalid saved {kind} patrol cursor: {e}"
+                                f"Discarding invalid {kind} resume cursor: {e}"
                             )
                             downloads_checkpoints._delete_resume_checkpoint(
                                 kind,
@@ -515,7 +468,7 @@ def download_posts(
             s = downloads_errors.handle_error(e)
             return downloads_results._content_result(
                 s,
-                f"Error opening {kind} iterator for {target_username}: {e}",
+                f"Error opening {kind} page source for @{target_username}: {e}",
                 patrol_mode=True,
             )
 
@@ -558,11 +511,10 @@ def download_posts(
                         s = downloads_errors.handle_error(state_error)
                         fetch_error = (
                             s,
-                            f"Error fetching {kind} for {target_username}: {state_error}",
+                            f"Error fetching {kind} for @{target_username}: {state_error}",
                         )
                         diagnostics_console.print(
-                            f"Fetch aborted by {type(state_error).__name__}: "
-                            f"{state_error}"
+                            f"Fetch aborted by {type(state_error).__name__}"
                         )
                         break
                     if page_index >= len(edges):
@@ -578,8 +530,8 @@ def download_posts(
                 ):
                     replay_current = True
                 s = downloads_errors.handle_error(e)
-                fetch_error = (s, f"Error fetching {kind} for {target_username}: {e}")
-                diagnostics_console.print(f"Fetch aborted by {type(e).__name__}: {e}")
+                fetch_error = (s, f"Error fetching {kind} for @{target_username}: {e}")
+                diagnostics_console.print(f"Fetch aborted by {type(e).__name__}")
                 break
 
             if post is instagram_reels._NO_PAGE_ITEM:
@@ -598,10 +550,10 @@ def download_posts(
                 s = downloads_errors.handle_error(state_error)
                 fetch_error = (
                     s,
-                    f"Error fetching {kind} for {target_username}: {state_error}",
+                    f"Error fetching {kind} for @{target_username}: {state_error}",
                 )
                 diagnostics_console.print(
-                    f"Fetch aborted by {type(state_error).__name__}: {state_error}"
+                    f"Fetch aborted by {type(state_error).__name__}"
                 )
                 break
             if page_index >= len(edges):
@@ -634,11 +586,9 @@ def download_posts(
                     s = downloads_errors.handle_error(e)
                     fetch_error = (
                         s,
-                        f"Error preparing {kind} for {target_username}: {e}",
+                        f"Error preparing {kind} for @{target_username}: {e}",
                     )
-                    diagnostics_console.print(
-                        f"Fetch aborted by {type(e).__name__}: {e}"
-                    )
+                    diagnostics_console.print(f"Fetch aborted by {type(e).__name__}")
                     break
 
             paths = downloads_files.generate_filenames_post(post, save_folder)
@@ -695,7 +645,7 @@ def download_posts(
                         download_failed += 1
                         fetch_error = (
                             downloads_models.status_code.FAILED,
-                            f"Failed downloading {kind} for {target_username}",
+                            f"Failed to download a {kind} item for @{target_username}",
                         )
                         break
                 except PostChangedException:
@@ -709,11 +659,9 @@ def download_posts(
                     s = downloads_errors.handle_error(e)
                     fetch_error = (
                         s,
-                        f"Error downloading {kind} for {target_username}: {e}",
+                        f"Error downloading {kind} for @{target_username}: {e}",
                     )
-                    diagnostics_console.print(
-                        f"Download aborted by {type(e).__name__}: {e}"
-                    )
+                    diagnostics_console.print(f"Download aborted by {type(e).__name__}")
                     break
                 finally:
                     if (
@@ -772,8 +720,8 @@ def download_posts(
                 return downloads_results._content_result(
                     downloads_models.status_code.STOPPED,
                     f"Patrol stopped for @{target_username}; the latest "
-                    f"{kind} cursor could not be saved, so the earlier "
-                    "checkpoint was retained",
+                    f"{kind} resume cursor could not be saved, so the earlier "
+                    "one was kept",
                     downloaded,
                     patrol_mode=True,
                     checked_count=checked,

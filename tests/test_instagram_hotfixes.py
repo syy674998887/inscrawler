@@ -398,7 +398,8 @@ class InstagramHotfixTests(unittest.TestCase):
                     patch.object(self.context, "graphql_query") as legacy,
                 ):
                     self.assertEqual(
-                        instagram_session._validate_session(self.loader), expected
+                        instagram_session._check_login(self.loader, "viewer")[0],
+                        expected,
                     )
                 query.assert_called_once()
                 legacy.assert_not_called()

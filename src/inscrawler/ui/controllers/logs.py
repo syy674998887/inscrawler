@@ -96,9 +96,8 @@ class TaskLogController:
             if not username:
                 return
             self._refresh_target_account_icon(username)
-            ui_console.print(f"Account avatar refreshed: @{username}")
         except Exception as e:
-            ui_console.print(f"Failed to refresh account avatar: {e}")
+            ui_console.print(f"Failed to show the new profile picture: {e}")
 
     def on_new_image_downloaded(self, image_path):
         """新文件下载完成时的实时预览"""
@@ -129,4 +128,4 @@ class TaskLogController:
                     f"Skipped invalid file: {os.path.basename(image_path)}"
                 )
         except Exception as e:
-            ui_console.print(f"Failed to update live preview: {e}")
+            ui_console.print(f"Failed to update the download preview: {e}")

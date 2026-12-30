@@ -82,8 +82,8 @@ def resolve_profile(L: Instaloader, username: str):
                 ) from error
             if profile.username != normalized_username:
                 raise ConnectionException(
-                    f"Could not resolve @{normalized_username} through "
-                    "the profile page: returned a different username."
+                    f"Failed to resolve @{normalized_username} through "
+                    "the profile page: it returned a different username."
                 )
             if not context.is_logged_in:
                 return profile

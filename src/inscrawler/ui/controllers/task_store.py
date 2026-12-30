@@ -50,7 +50,7 @@ class TaskStoreController:
                 f"Failed to save {failed} of {len(self.queue_items)} tasks"
             )
             return False
-        ui_console.print(f"Task list saved ({len(self.queue_items)} items)")
+        ui_console.print(f"Task list saved: {len(self.queue_items)} task(s)")
         return True
 
     def delete_task_file(self, entry):
@@ -145,6 +145,6 @@ class TaskStoreController:
                 self._loading_saved_tasks = False
                 self._finalize_loaded_task_batch()
 
-            ui_console.print(f"Loaded {loaded} saved task(s)")
+            ui_console.print(f"Task list loaded: {loaded} task(s)")
         except Exception as e:
             ui_console.print(f"Failed to load task list: {e}")

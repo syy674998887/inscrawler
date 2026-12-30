@@ -630,6 +630,17 @@ class QueueViewController:
     def _task_remaining_scope(self, task):
         return max(0, self._task_scope_limit(task) - self._task_scope_completed(task))
 
+    def _task_remaining_items(self, task):
+        """Items the download limit still allows, or None without a limit."""
+        limit = task["media_request_cap"]
+        return None if limit is None else max(0, limit - task["downloaded_count"])
+
+    def _task_is_finished(self, task):
+        return (
+            self._task_remaining_scope(task) == 0
+            or self._task_remaining_items(task) == 0
+        )
+
     def apply_download_result_to_task(self, entry, result):
         if not isinstance(result, dict):
             return
@@ -679,7 +690,7 @@ class QueueViewController:
 
         msg = self._create_standard_message_box(
             ui_qt.QMessageBox.Icon.Question,
-            self.tr("confirm_clear_queue_title"),
+            self.tr("clear_queue"),
             self.tr("confirm_clear_queue_message"),
             ui_qt.QMessageBox.StandardButton.Yes | ui_qt.QMessageBox.StandardButton.No,
             default_button=ui_qt.QMessageBox.StandardButton.No,
@@ -721,7 +732,7 @@ class QueueViewController:
         self.queue_completed = 0
         self.current_queue_index = None
         self.update_download_button_state()
-        ui_console.print(f"Task queue cleared ({len(removed_entries)} items)")
+        ui_console.print(f"Queue cleared: {len(removed_entries)} task(s)")
 
     def _close_log_dialog_for_entry(self, entry):
         if hasattr(self, "_log_dialog") and self._log_dialog is not None:
@@ -752,7 +763,7 @@ class QueueViewController:
             if tasks_schema._uses_queue_order(entry["task"], entry["status"]):
                 self.save_task(entry)
         ui_console.print(
-            f"Removed task {tasks_schema._task_display_name(removed.get('task'))}"
+            f"Task deleted: {tasks_schema._task_display_name(removed.get('task'))}"
         )
         return removed
 

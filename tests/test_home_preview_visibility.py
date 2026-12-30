@@ -184,8 +184,8 @@ class HomePreviewVisibilityTests(unittest.TestCase):
 
         self.assertTrue(harness._main_preview_thumbnails_visible)
         self.assertTrue(button.isChecked())
-        self.assertEqual(button.toolTip(), "Hide download previews")
-        self.assertEqual(button.accessibleName(), "Hide download previews")
+        self.assertEqual(button.toolTip(), "Hide Download Preview")
+        self.assertEqual(button.accessibleName(), "Hide Download Preview")
         self.assertNotEqual(button.icon().cacheKey(), original_icon_key)
 
     def test_visibility_button_reuses_group_title_background(self):

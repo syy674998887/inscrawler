@@ -10,9 +10,14 @@ from PySide6.QtCore import QEventLoop, QTimer
 from PySide6.QtWidgets import QApplication
 
 import inscrawler.downloads.control as downloads_control
+import inscrawler.downloads.models as downloads_models
 import inscrawler.downloads.runtime as downloads_runtime
+import inscrawler.downloads.service as downloads_service
 import inscrawler.notifications.service as notifications_service
+import inscrawler.tasks.patrol as tasks_patrol
 import inscrawler.ui.controllers.execution as ui_execution
+import inscrawler.ui.i18n.text as ui_i18n_text
+import inscrawler.ui.workers as ui_workers
 import tests.test_shutdown_after_queue as queue_fixture
 
 
@@ -93,6 +98,41 @@ class NotificationDispatchTests(unittest.TestCase):
                     target._maybe_request_shutdown_after_queue.assert_not_called()
                 else:
                     target._maybe_request_shutdown_after_queue.assert_called_once_with()
+
+    def test_finished_tasks_are_announced_in_the_interface_language(self):
+        def translate(key, **values):
+            return ui_i18n_text.UI_TEXT["zh"][key].format(**values)
+
+        def finished(count):
+            return {
+                "status": downloads_models.status_code.SUCCESS,
+                "downloaded_count": count,
+            }
+
+        def run_patrol(count):
+            with patch.object(
+                tasks_patrol, "patrol_targets_once", return_value=finished(count)
+            ):
+                ui_workers.PatrolThread(
+                    ["alice"], "posts", 1, translate=translate
+                ).run()
+
+        with patch.object(notifications_service, "notify") as notify:
+            with patch.object(
+                downloads_service, "download_user_content", return_value=finished(3)
+            ):
+                ui_workers.DownloadThread(
+                    "alice", "posts", 1, translate=translate
+                ).run()
+            notify.assert_called_once_with("下载完成: @alice Posts")
+
+            notify.reset_mock()
+            run_patrol(3)
+            notify.assert_called_once_with("巡逻完成: 下载 3 个更新")
+
+            notify.reset_mock()
+            run_patrol(0)
+            notify.assert_not_called()
 
     def test_background_delivery_keeps_dispatch_time_recipients(self):
         for channel in ("discord", "telegram", "system"):

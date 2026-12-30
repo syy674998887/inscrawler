@@ -117,6 +117,24 @@ class TaskStartValidationTests(unittest.TestCase):
         self.window.session_cookie.setText("sessionid=test-cookie")
         self.window.start_download()
 
+    def _start_limited_queue(self, *rows, limit):
+        self.window.set_media_request_cap_enabled(limit is not None)
+        self.window.media_request_cap_spin.setValue(limit or 1)
+        self._start_queue(*rows)
+
+    def _download_items(self, count):
+        for _ in range(count):
+            self.window.on_download_item_completed({})
+
+    def _stop_download(self, downloaded_count):
+        self.window.download_finished(
+            {
+                "status": downloads_models.status_code.STOPPED,
+                "downloaded_count": downloaded_count,
+                "scope_completed_count": 0,
+            }
+        )
+
     def _finish_patrol(self, *, success=True):
         account = self.window.active_patrol_entry["patrol_state"]["accounts"][0]
         account["state"] = "no_updates" if success else "failed"
@@ -250,10 +268,74 @@ class TaskStartValidationTests(unittest.TestCase):
         self.window.download_error("file failed")
         self._assert_partial_completion()
 
+    def test_download_limit_counts_items_from_interrupted_runs(self):
+        status = downloads_models.status_code
+        interruptions = {
+            "stopped": lambda: self._stop_download(3),
+            "failed": lambda: self.window.download_error("file failed"),
+            "blocked": lambda: self.window.download_blocked(status.RATE_LIMITED, "429"),
+        }
+        for limit, remaining in ((5, 2), (None, None)):
+            for name, interrupt in interruptions.items():
+                with self.subTest(limit=limit, interruption=name):
+                    self._start_limited_queue("alice", limit=limit)
+                    entry = self.window.queue_items[self.window.current_queue_index]
+                    worker = self.download_worker
+                    self.assertEqual(
+                        worker.call_args.kwargs["media_request_cap"], limit
+                    )
+                    self._download_items(3)
+                    interrupt()
+                    ui_console.print.reset_mock()
+
+                    self.window.start_download()
+
+                    self.assertEqual(
+                        worker.call_args.kwargs["media_request_cap"], remaining
+                    )
+                    scope = "Scope: 1 page(s)"
+                    if limit is not None:
+                        scope += ", download limit 5 item(s), 2 remaining"
+                    ui_console.print.assert_any_call(scope)
+                    self._download_items(2)
+                    self._finish_download()
+                    task = self.window.queue_items[-1]["task"]
+                    self.assertEqual(task["task_id"], entry["task"]["task_id"])
+                    self.assertEqual(task["downloaded_count"], 5)
+
+    def test_used_up_download_limit_completes_the_task(self):
+        delete_cursor = self.enterContext(
+            patch.object(downloads_checkpoints, "delete_task_resume_checkpoint")
+        )
+        self._start_limited_queue("alice", "bob", limit=5)
+        alice, bob = self.window.queue_items
+
+        # The stop arrived while the last allowed item was downloading.
+        self._download_items(5)
+        self._stop_download(5)
+
+        self.assertEqual(alice["status"], "completed")
+        self.assertEqual(bob["status"], "pending")
+
+        # An unclean exit can leave a used-up task unfinished in its file.
+        bob["task"]["downloaded_count"] = 5
+        self.window.start_download()
+
+        self.assertEqual(bob["status"], "completed")
+        self.assertFalse(self.window.queue_running)
+        self.download_worker.assert_called_once()
+        ui_console.print.assert_any_call("Nothing left to download")
+        self.assertEqual(
+            [deleted.args for deleted in delete_cursor.call_args_list],
+            [(entry["task"]["task_id"], "posts") for entry in (alice, bob)],
+        )
+
     def test_feedback_pauses_downloads_without_claiming_login_expired(self):
         self._start_queue("alice", "bob")
         error = "Error opening reels page source: 400 Bad Request: feedback_required"
-        self.window.download_authorization_required(error)
+        self.window.download_blocked(
+            downloads_models.status_code.AUTHORIZATION_REQUIRED, error
+        )
 
         self.assertEqual(self.window._api_status_state, "feedback_required")
         self.assertEqual(self.warning.call_args.args[1], "Instagram 拒绝了请求")
@@ -261,7 +343,7 @@ class TaskStartValidationTests(unittest.TestCase):
         self.assertIn(error, message)
         self.assertNotIn("需要身份验证", message)
         self.notify.assert_called_once_with(
-            self.window.tr("notify_queue_paused", error=message), background=True
+            f"队列已暂停: Instagram 拒绝了请求\n\n{message}", background=True
         )
         self.assertFalse(self.window.queue_running)
         self.assertTrue(all(e["status"] == "pending" for e in self.window.queue_items))
@@ -270,10 +352,20 @@ class TaskStartValidationTests(unittest.TestCase):
 
     def test_login_challenge_still_requires_authentication(self):
         self._start_queue("alice", "bob")
-        self.window.download_authorization_required("challenge_required")
+        self.window.download_blocked(
+            downloads_models.status_code.AUTHORIZATION_REQUIRED, "challenge_required"
+        )
 
         self.assertEqual(self.window._api_status_state, "auth_required")
-        self.assertEqual(self.warning.call_args.args[1], "需要身份验证")
+        title, message = self.warning.call_args.args[1:3]
+        self.assertEqual(title, "需要身份验证")
+        self.assertEqual(
+            message, "challenge_required\n\n请核对用户名，或重新粘贴 Cookie。"
+        )
+        self.notify.assert_called_once_with(
+            f"队列已暂停: {title}\n\n{message}", background=True
+        )
+        ui_console.print.assert_called_with("Queue paused: challenge_required")
         self.download_worker.assert_called_once()
         self.shutdown.assert_not_called()
 
@@ -288,7 +380,9 @@ class TaskStartValidationTests(unittest.TestCase):
         )
 
         self.assertEqual(self.window._api_status_state, "feedback_required")
-        self.assertEqual(self.warning.call_args.args[1], "Instagram Request Rejected")
+        self.assertEqual(
+            self.warning.call_args.args[1], "Instagram rejected the request"
+        )
         self.assertIn("FEEDBACK_REQUIRED", self.warning.call_args.args[2])
         self.assertNotIn("Authentication required", self.warning.call_args.args[2])
         self.assertTrue(all(e["status"] == "pending" for e in self.window.queue_items))
@@ -297,11 +391,16 @@ class TaskStartValidationTests(unittest.TestCase):
         self.shutdown.assert_not_called()
 
     def _assert_download_then_patrol_start(self):
+        patrol = self.window.queue_items[1]["task"]
+        patrol.update(download_media_type="posts", page_limit=2)
         self.window.start_download()
         self.download_worker.return_value.start.assert_called_once_with()
         self.assertEqual(self.configure.call_args.kwargs["username_input"], "owner")
         self._finish_download()
         self.patrol_worker.return_value.start.assert_called_once_with()
+        ui_console.print.assert_called_with(
+            "Auto patrol started: Posts, 2 page(s) to check, 1 account(s) remaining"
+        )
         self.assertEqual(self.configure.call_count, 2)
         self.assertEqual(self.configure.call_args.kwargs["username_input"], "owner")
         self.assertEqual(self.window.queue_items[0]["status"], "completed")
@@ -356,7 +455,7 @@ class TaskStartValidationTests(unittest.TestCase):
                 self.assertFalse(self.window.start_task_by_index(index))
                 self.assertEqual(
                     self.warning.call_args.args[2],
-                    self.window.tr("warning_no_session", username="owner"),
+                    self.window.tr("warning_no_session"),
                 )
                 self._assert_not_started()
 
@@ -405,7 +504,7 @@ class TaskStartValidationTests(unittest.TestCase):
         self.assertIsNone(self.window.current_queue_index)
         self.assertEqual(
             self.warning.call_args.args[2],
-            self.window.tr("warning_no_session", username="owner"),
+            self.window.tr("warning_no_session"),
         )
         self.notify.assert_not_called()
         self.shutdown.assert_not_called()

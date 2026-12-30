@@ -12,7 +12,7 @@ inscrawler 是一款 Windows 桌面应用，可下载 Instagram 帖子、Reels �
 
 在 x64 版 Windows 上，下载并运行 `inscrawler-<版本>-win64-setup.exe`，再从开始菜单打开 **inscrawler**。安装程序已包含 Python 和 Qt，仅为当前 Windows 用户安装。[GitHub Releases](https://github.com/syy674998887/inscrawler/releases)
 
-从源码运行时，在项目目录打开 PowerShell。以下命令使用 Python 3.13+ 和 [uv](https://docs.astral.sh/uv/getting-started/installation/)。
+从源码运行时，在项目文件夹打开 PowerShell。以下命令使用 Python 3.13+ 和 [uv](https://docs.astral.sh/uv/getting-started/installation/)。
 
 ```powershell
 uv sync --locked
@@ -21,9 +21,9 @@ uv run --no-sync inscrawler
 
 首次安装或需要更新依赖时执行 `uv sync --locked`。日常启动只需 `uv run --no-sync inscrawler`，也可以直接运行 `.\.venv\Scripts\python.exe -m inscrawler`，保留已有环境。
 
-1. 在「登录配置」中输入你的 Instagram 用户名。将已登录浏览器会话的 `Cookie` 请求头值或 Netscape 格式 `cookies.txt` 的内容粘贴到 Cookie 栏，然后点击「保存配置」。
-2. 在「创建任务」中输入目标账号，选择媒体类型，然后点击「添加任务」。
-3. 点击「开始任务」。下载首个文件后，点击「本地文件」即可打开该账号的下载目录。
+1. 在「登录设置」中输入你的 Instagram 用户名。将已登录浏览器的 `Cookie` 请求头值，或 Netscape 格式 `cookies.txt` 的内容粘贴到「Cookie」，然后点击「保存设置」。「User-Agent」可以不填。
+2. 在「下载任务」中输入目标账号，选择媒体类型，然后点击「添加任务」。
+3. 点击「开始任务」。下载首个文件后，点击「本地文件」即可打开该账号的下载文件夹。
 
 使用 pip 时，可在已激活的 Python 3.13+ 虚拟环境中运行 `python -m pip install -e .`，再用 `python -m inscrawler` 启动。
 
@@ -31,14 +31,15 @@ uv run --no-sync inscrawler
 
 以下说明对应仓库源码。已安装的版本以对应的发布说明为准。
 
-- 同一 Windows 用户可运行一个实例。再次启动会唤回已有窗口，包括已最小化或隐藏到托盘的窗口。要更换数据目录，请先彻底退出程序。
-- 普通任务可开启「下载限制」，数量默认 1，按媒体文件计数。快拍和精选快拍达到上限后立即结束。额度不够下载整个轮播帖时，任务会在该帖前结束。已排队任务保留创建时的设置，自动巡逻不受此限制。
+- 同一 Windows 用户可运行一个实例。再次启动会唤回已有窗口，包括已最小化或隐藏到托盘的窗口。要更换数据文件夹，请先彻底退出程序。
+- 开启「下载限制」后，任务下载满指定数量就结束，默认 1 个。一个帖子算 1 个（包括多图），一个 Story 算 1 个，本地已有的不算。已排队的任务保留添加时的设置，自动巡逻不受此限制。
+- 「检查页数」决定自动巡逻先检查多少页最新内容。发现缺少的内容后，继续检查到最后一页并全部下载。Stories 和 Highlights 始终全部检查。
 - 队列可以暂停和继续，拖动待执行的任务即可调整顺序。切换任务或退出应用时，当前文件会先下载完毕。
-- 启用「iPhone 画质」可下载原生 iPhone 画质的媒体。照片可直接预览，视频缩略图需要将 `ffmpeg` 加入 `PATH`。[下载 FFmpeg](https://ffmpeg.org/download.html)
-- 可通过桌面通知、Discord 或 Telegram 接收提醒。每个任务开始时读取通知设置。未填写 Discord 的 Webhook，或 Telegram 的 Token 和 Chat ID 时，不会发送通知。队列结束时，按最后执行的普通下载任务的通知设置汇总成功和推迟数量。巡逻下载到新内容时单独通知。
-- 启用「完成后关机」后，倒计时的 60 秒内可以取消。到期后若任务保存失败，程序会取消本次关机并提示。否则 Windows 会强制关闭应用并关机，未保存的更改可能丢失。
+- 开启「iPhone 画质」可下载原生 iPhone 画质的媒体。照片可直接预览，视频缩略图需要将 `ffmpeg` 加入 `PATH`。[下载 FFmpeg](https://ffmpeg.org/download.html)
+- 可通过系统通知、Discord 或 Telegram 接收通知。每个任务开始时读取通知设置。未填写 Discord 的 Webhook，或 Telegram 的 Token 和 Chat ID 时，不会发送通知。队列结束时，按最后执行的普通下载任务的通知设置汇总成功和推迟数量。巡逻下载到新内容时单独通知。
+- 开启「完成后关机」后，倒计时的 60 秒内可以取消。到期后若任务保存失败，程序会取消本次关机并提示。否则 Windows 会强制关闭应用并关机，未保存的内容可能丢失。
 
-Windows 安装版将配置、登录会话、任务和下载保存在 `%LOCALAPPDATA%\inscrawler`，升级或卸载程序时会保留这些数据。源码版使用项目目录，wheel 安装版使用启动目录。下载文件默认位于数据目录下的 `data/`。启动前设置 `INSCRAWLER_HOME` 可指定其他数据目录。[配置示例](.env.example)
+Windows 安装版将设置、登录信息、任务和下载保存在 `%LOCALAPPDATA%\inscrawler`，升级或卸载程序时会保留这些数据。源码版使用项目文件夹，wheel 安装版使用启动时所在的文件夹。下载的文件默认位于数据文件夹下的 `data/`。启动前设置 `INSCRAWLER_HOME` 可指定其他数据文件夹。[设置示例](.env.example)
 
 ## 开发
 

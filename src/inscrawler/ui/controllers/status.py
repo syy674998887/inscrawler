@@ -10,14 +10,25 @@ import inscrawler.ui.console as ui_console
 import inscrawler.ui.qt as ui_qt
 import inscrawler.ui.widgets.pipeline as ui_widgets_pipeline
 
+_BLOCKING_PANEL_STATUS = {
+    downloads_models.status_code.AUTHORIZATION_REQUIRED: "auth_required",
+    downloads_models.status_code.RATE_LIMITED: "rate_limited",
+    downloads_models.status_code.IPHONE_QUALITY_UNAVAILABLE: "iphone_quality_unavailable",
+}
 
-def _authorization_notice(translate, error):
-    # A rejected query can return feedback_required even after login succeeds.
-    incident = diagnostics_risk._risk_incident_kind(None, error)
-    status = "feedback_required" if incident == "feedback_required" else "auth_required"
+
+def _blocking_notice(translate, result_status, error):
+    """Panel status, title and text for a failure that pauses the queue."""
+    status = _BLOCKING_PANEL_STATUS[result_status]
+    if (
+        status == "auth_required"
+        # A rejected query can return feedback_required even after login succeeds.
+        and diagnostics_risk._risk_incident_kind(None, error) == "feedback_required"
+    ):
+        status = "feedback_required"
     return (
         status,
-        translate(f"dialog_{status}_title"),
+        translate(f"status_{status}"),
         translate(f"{status}_message", error=error),
     )
 
@@ -144,7 +155,7 @@ class StatusController:
                 return
             if isinstance(result, dict) and result.get("blocking_failure"):
                 message = result.get("message", "Download could not start")
-                ui_console.print(f"Download blocked for this queue run: {message}")
+                ui_console.print(f"Queue paused: {message}")
                 self.update_api_status("error")
                 self.handle_task_complete(
                     success=False,
@@ -156,69 +167,31 @@ class StatusController:
         finally:
             self._finish_task_console_capture(task_id)
 
-    def download_authorization_required(self, error_msg):
-        """身份验证或 Instagram 拒绝请求时暂停队列，等待人工处理。"""
+    def download_blocked(self, result_status, error_msg):
+        """登录、访问限制或 iPhone 画质失败时暂停队列，等待人工处理。"""
         task_id = self._active_console_task_id()
-        status, title, full_message = _authorization_notice(self.tr, error_msg)
+        panel_status, title, message = _blocking_notice(
+            self.tr, result_status, error_msg
+        )
         try:
-            ui_console.print(full_message)
-            self.update_api_status(status)
-            self.handle_task_complete(
-                success=False, error_msg=full_message, blocking_failure=True
-            )
-        finally:
-            self._finish_task_console_capture(task_id)
-        if self._safe_exit_in_progress:
-            return
-        self._show_message_box(ui_qt.QMessageBox.Icon.Critical, title, full_message)
-
-    def download_rate_limited(self, error_msg):
-        """Instagram API 明确暂时限制访问时立即停止本轮队列。"""
-        task_id = self._active_console_task_id()
-        full_message = self.tr("rate_limited_message", error=error_msg)
-        try:
-            ui_console.print(full_message)
-            self.update_api_status("rate_limited")
+            ui_console.print(f"Queue paused: {error_msg}")
+            self.update_api_status(panel_status)
             self.handle_task_complete(
                 success=False,
-                error_msg=full_message,
+                error_msg=f"{title}\n\n{message}",
                 blocking_failure=True,
             )
         finally:
             self._finish_task_console_capture(task_id)
         if self._safe_exit_in_progress:
             return
-        self._show_message_box(
-            ui_qt.QMessageBox.Icon.Critical,
-            self.tr("dialog_rate_limited_title"),
-            full_message,
-        )
-
-    def download_iphone_quality_unavailable(self, error_msg):
-        """iPhone 画质不可用时暂停队列，避免静默回退普通画质。"""
-        task_id = self._active_console_task_id()
-        full_message = self.tr("iphone_quality_unavailable_message", error=error_msg)
-        try:
-            ui_console.print(full_message)
-            self.update_api_status("iphone_quality_unavailable")
-            self.handle_task_complete(
-                success=False, error_msg=full_message, blocking_failure=True
-            )
-        finally:
-            self._finish_task_console_capture(task_id)
-        if self._safe_exit_in_progress:
-            return
-        self._show_message_box(
-            ui_qt.QMessageBox.Icon.Critical,
-            self.tr("dialog_iphone_quality_title"),
-            full_message,
-        )
+        self._show_message_box(ui_qt.QMessageBox.Icon.Critical, title, message)
 
     def download_error(self, error_msg):
         """下载错误"""
         task_id = self._active_console_task_id()
         try:
-            ui_console.print(f"Download error: {error_msg}")
+            ui_console.print(error_msg)
             self.update_api_status("error")
             self.handle_task_complete(success=False, error_msg=error_msg)
         finally:

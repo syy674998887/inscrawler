@@ -66,7 +66,7 @@ class LocalFolderButtonTests(unittest.TestCase):
         makedirs_mock.assert_not_called()
         open_mock.assert_not_called()
         self.assertEqual(len(harness.messages), 1)
-        self.assertEqual(harness.messages[0][2], "目标账户 alice 的本地文件夹不存在")
+        self.assertEqual(harness.messages[0][2], "目标账号 alice 的本地文件夹不存在")
 
     def test_existing_target_folder_opens_without_creating(self):
         harness = _LocalFolderHarness(self.base_path)

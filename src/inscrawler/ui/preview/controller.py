@@ -340,7 +340,7 @@ class PreviewController:
         try:
             os.makedirs(app_paths.CACHE_DIR, exist_ok=True)
         except Exception as e:
-            ui_console.print(f"Failed to create cache directory: {e}")
+            ui_console.print(f"Failed to create cache folder: {e}")
             return
 
         if not os.path.exists(app_paths.PREVIEW_HISTORY_FILE):

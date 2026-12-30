@@ -17,7 +17,6 @@ def _content_result(
     updates_found_count=0,
     download_failed_count=0,
     scope_completed_count=0,
-    budget=None,
     completion_reason=None,
     blocking_failure=False,
 ):
@@ -47,7 +46,6 @@ def _content_result(
         )
     else:
         result["scope_completed_count"] = scope_completed_count
-        result["media_request_count"] = budget.used if budget is not None else 0
     if completion_reason:
         result["completion_reason"] = completion_reason
     if blocking_failure:
@@ -55,17 +53,20 @@ def _content_result(
     return result
 
 
-def _media_cap_result(target_username, downloaded, budget):
-    message = (
-        f"Download limit reached for @{target_username} ({budget.used}/{budget.limit})"
-    )
+def _limit_reached(downloaded, media_request_cap):
+    """The optional limit counts items: a post with all its files, or one story."""
+    return media_request_cap is not None and downloaded >= media_request_cap
+
+
+def _limit_result(target_username, downloaded, **details):
+    message = f"Download limit reached for @{target_username}"
     diagnostics_console.print(message)
     return _content_result(
         downloads_models.status_code.SUCCESS,
         message,
         downloaded,
-        budget=budget,
         completion_reason="media_request_cap",
+        **details,
     )
 
 
@@ -79,21 +80,18 @@ def _patrol_content_message(
     download_failed_count=0,
 ):
     if checked_count <= 0:
-        return f"Patrol found no available {kind} for @{target_username}"
-    if updates_found_count <= 0:
-        unresolved_count = max(0, checked_count - already_downloaded_count)
-        if unresolved_count:
-            return (
-                f"Patrol checked {checked_count} latest {kind} for @{target_username}: "
-                f"{already_downloaded_count} already downloaded, "
-                f"{unresolved_count} could not be classified"
-            )
-        return (
-            f"Patrol found no {kind} updates for @{target_username} "
-            f"({already_downloaded_count}/{checked_count} checked items already downloaded)"
+        return f"Patrol found no {kind} for @{target_username}"
+    unresolved_count = max(0, checked_count - already_downloaded_count)
+    if updates_found_count > 0:
+        outcome = (
+            f"found {updates_found_count} update(s), downloaded {downloaded_count}, "
+            f"download failures {download_failed_count}"
         )
-    return (
-        f"Patrol detected an update and scanned {checked_count} {kind} for @{target_username}: "
-        f"found {updates_found_count} update(s), downloaded {downloaded_count}, "
-        f"failed {download_failed_count}"
-    )
+    elif unresolved_count:
+        outcome = (
+            f"{already_downloaded_count} already downloaded, "
+            f"{unresolved_count} unresolved"
+        )
+    else:
+        outcome = "no updates"
+    return f"Patrol checked {checked_count} {kind} for @{target_username}: {outcome}"

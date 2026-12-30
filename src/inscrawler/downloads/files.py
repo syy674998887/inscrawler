@@ -54,7 +54,7 @@ def generate_filenames_post(post, folder):
         ext = ".mp4" if post.is_video else ".jpg"
         return [os.path.join(folder, f"{ts}{ext}")]
     except Exception as e:
-        diagnostics_console.print(f"Error generating filenames for post: {e}")
+        diagnostics_console.print(f"Failed to generate filenames for post: {e}")
         return []
 
 
@@ -64,7 +64,7 @@ def generate_filenames_storyitem(item, folder):
         ext = ".mp4" if item.is_video else ".jpg"
         return [os.path.join(folder, f"{ts}{ext}")]
     except Exception as e:
-        diagnostics_console.print(f"Error generating filenames for story item: {e}")
+        diagnostics_console.print(f"Failed to generate filenames for story item: {e}")
         return []
 
 
@@ -99,9 +99,8 @@ def is_already_downloaded(filenames):
         first_name = os.path.basename(filenames[0])
         stem = first_name.rsplit("_", 1)[0] if total > 1 else first_name
         diagnostics_console.print(
-            f"Partial download detected for {stem}: "
-            f"{existing}/{total} files already on disk, "
-            f"re-downloading whole set (existing files will be overwritten)"
+            f"Partial download: {stem} has {existing}/{total} files; "
+            f"downloading all files again"
         )
 
     return False

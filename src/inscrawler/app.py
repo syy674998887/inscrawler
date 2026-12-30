@@ -6,6 +6,7 @@ import os
 import sys
 
 import inscrawler.paths as app_paths
+import inscrawler.ui.i18n.standard as ui_i18n_standard
 import inscrawler.ui.i18n.text as ui_i18n_text
 import inscrawler.ui.instance as ui_instance
 import inscrawler.ui.main_window as ui_main_window
@@ -26,6 +27,7 @@ def main():
     except OSError as error:
         language = ui_qt.QLocale.system().name().split("_")[0]
         text = ui_i18n_text.UI_TEXT.get(language, ui_i18n_text.UI_TEXT["en"])
+        ui_i18n_standard.set_qt_language(language)
         ui_qt.QMessageBox.critical(
             None,
             app.applicationName(),

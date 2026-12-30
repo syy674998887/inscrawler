@@ -11,6 +11,7 @@ import inscrawler.ui.constants as ui_constants
 import inscrawler.ui.dialogs.about as ui_dialogs_about
 import inscrawler.ui.dialogs.settings as ui_dialogs_settings
 import inscrawler.ui.i18n.options as ui_i18n_options
+import inscrawler.ui.i18n.standard as ui_i18n_standard
 import inscrawler.ui.i18n.text as ui_i18n_text
 import inscrawler.ui.qt as ui_qt
 
@@ -69,7 +70,7 @@ class PreferencesController:
             checkbox.blockSignals(False)
         self._update_media_request_cap_controls()
         if persist and not getattr(self, "_loading_settings", False):
-            self.save_media_request_cap_enabled_setting()
+            self._save_setting(media_request_cap_enabled=self.media_request_cap_enabled)
 
     def set_debug_logging_enabled(self, value=None, persist=False):
         self.debug_logging_enabled = self._normalize_iphone_support_value(
@@ -77,7 +78,7 @@ class PreferencesController:
         )
         ui_console._debug_logging_enabled = self.debug_logging_enabled
         if persist and not getattr(self, "_loading_settings", False):
-            self.save_debug_logging_setting()
+            self._save_setting(debug_logging=self.debug_logging_enabled)
 
     def set_video_preview_cache_mb(self, value=None, persist=False):
         self.video_preview_cache_mb = self._normalize_video_preview_cache_mb(
@@ -85,13 +86,14 @@ class PreferencesController:
         )
         self._trim_video_cache()
         if persist and not getattr(self, "_loading_settings", False):
-            self.save_video_preview_cache_setting()
+            self._save_setting(video_preview_cache_mb=self.video_preview_cache_mb)
 
     def apply_ui_preferences(self, theme_key=None, language_key=None, persist=False):
         if language_key is not None:
             self.ui_language = self._normalize_language_key(language_key)
         if theme_key is not None:
             self.ui_theme = self._normalize_theme_key(theme_key)
+        ui_i18n_standard.set_qt_language(self.ui_language)
         self.apply_theme(self.ui_theme)
         self.retranslate_ui()
         if hasattr(self, "login_group"):
@@ -101,109 +103,35 @@ class PreferencesController:
             self._set_fixed_height_from_hint(self.login_group)
             self._sync_minimum_window_height()
         if persist and not getattr(self, "_loading_settings", False):
-            self.save_ui_settings()
+            self._save_setting(ui_theme=self.ui_theme, ui_language=self.ui_language)
 
-    def save_ui_settings(self):
+    def _save_setting(self, **values):
+        """Save settings that apply at once, without the Save button."""
         try:
-            self._write_env_settings(
-                {
-                    "ui_theme": self.ui_theme,
-                    "ui_language": self.ui_language,
-                    "close_behavior": self.close_behavior,
-                }
-            )
-            ui_console.print("UI settings saved")
+            self._store_settings(values)
         except Exception as e:
-            ui_console.print(f"Failed to save UI settings: {e}")
-            self._show_message_box(
-                ui_qt.QMessageBox.Icon.Critical,
-                self.tr("dialog_error_title"),
-                self.tr("save_settings_failed", error=e),
-            )
+            self._report_save_failure(e)
 
-    def save_iphone_support_setting(self):
-        try:
-            self._write_env_settings(
-                {
-                    "iphone_support": "true" if self.iphone_support else "false",
-                }
-            )
-            ui_console.print("iPhone API setting saved")
-        except Exception as e:
-            ui_console.print(f"Failed to save iPhone API setting: {e}")
-            self._show_message_box(
-                ui_qt.QMessageBox.Icon.Critical,
-                self.tr("dialog_error_title"),
-                self.tr("save_settings_failed", error=e),
-            )
+    def _store_settings(self, values):
+        """Write settings and log the names of those that changed."""
+        texts = {
+            key: str(value).lower() if isinstance(value, bool) else str(value)
+            for key, value in values.items()
+        }
+        changes = self._describe_config_changes(
+            config._read_dotenv_file(app_paths.ENV_FILE), texts
+        )
+        self._write_env_settings(texts)
+        if changes:
+            ui_console.print(f"Settings updated: {', '.join(changes)}")
 
-    def save_profile_picture_sync_setting(self):
-        try:
-            self._write_env_settings(
-                {
-                    "profile_picture_sync": (
-                        "true" if self.profile_picture_sync_enabled else "false"
-                    ),
-                }
-            )
-            ui_console.print("Profile picture update setting saved")
-        except Exception as e:
-            ui_console.print(f"Failed to save profile picture update setting: {e}")
-            self._show_message_box(
-                ui_qt.QMessageBox.Icon.Critical,
-                self.tr("dialog_error_title"),
-                self.tr("save_settings_failed", error=e),
-            )
-
-    def save_media_request_cap_enabled_setting(self):
-        try:
-            self._write_env_settings(
-                {
-                    "media_request_cap_enabled": (
-                        "true" if self.media_request_cap_enabled else "false"
-                    ),
-                }
-            )
-            ui_console.print("Download limit setting saved")
-        except Exception as e:
-            ui_console.print(f"Failed to save download limit setting: {e}")
-            self._show_message_box(
-                ui_qt.QMessageBox.Icon.Critical,
-                self.tr("dialog_error_title"),
-                self.tr("save_settings_failed", error=e),
-            )
-
-    def save_debug_logging_setting(self):
-        try:
-            self._write_env_settings(
-                {
-                    "debug_logging": (
-                        "true" if self.debug_logging_enabled else "false"
-                    ),
-                }
-            )
-        except Exception as e:
-            ui_console.print(f"Failed to save debug logging setting: {e}")
-            self._show_message_box(
-                ui_qt.QMessageBox.Icon.Critical,
-                self.tr("dialog_error_title"),
-                self.tr("save_settings_failed", error=e),
-            )
-
-    def save_video_preview_cache_setting(self):
-        try:
-            self._write_env_settings(
-                {
-                    "video_preview_cache_mb": str(self.video_preview_cache_mb),
-                }
-            )
-        except Exception as e:
-            ui_console.print(f"Failed to save video thumbnail cache setting: {e}")
-            self._show_message_box(
-                ui_qt.QMessageBox.Icon.Critical,
-                self.tr("dialog_error_title"),
-                self.tr("save_settings_failed", error=e),
-            )
+    def _report_save_failure(self, error):
+        ui_console.print(f"Failed to save settings: {error}")
+        self._show_message_box(
+            ui_qt.QMessageBox.Icon.Critical,
+            self.tr("dialog_error_title"),
+            self.tr("save_settings_failed", error=error),
+        )
 
     def set_max_preview_images(self, value, persist=False):
         try:
@@ -221,23 +149,7 @@ class PreferencesController:
             self._schedule_preview_history_save()
             self.refresh_preview_images()
         if persist and not getattr(self, "_loading_settings", False):
-            self.save_preview_count_setting()
-
-    def save_preview_count_setting(self):
-        try:
-            self._write_env_settings(
-                {
-                    "max_preview_images": str(self.max_preview_images),
-                }
-            )
-            ui_console.print(f"Preview count setting saved: {self.max_preview_images}")
-        except Exception as e:
-            ui_console.print(f"Failed to save preview count setting: {e}")
-            self._show_message_box(
-                ui_qt.QMessageBox.Icon.Critical,
-                self.tr("dialog_error_title"),
-                self.tr("save_settings_failed", error=e),
-            )
+            self._save_setting(max_preview_images=self.max_preview_images)
 
     def open_settings_dialog(self):
         dialog = ui_dialogs_settings.SettingsDialog(self)
@@ -256,18 +168,19 @@ class PreferencesController:
             self.login_group.setTitle(self.tr("login_group"))
             self.username_label.setText(self.tr("username_label"))
             self.agent_label.setText(self.tr("agent_label"))
+            self.user_agent.setPlaceholderText(self.tr("agent_placeholder"))
             self.cookie_label.setText(self.tr("cookie_label"))
 
             self.task_group.setTitle(self.tr("task_group"))
             self.target_label.setText(self.tr("target_label"))
-            self.target.set_item_action_tooltip(self.tr("remove_target_tooltip"))
-            self.download_type_label.setText(self.tr("download_type_label"))
+            self.target.set_item_action_tooltip(self.tr("remove_target"))
+            self.download_type_label.setText(self.tr("media_type_label"))
             self.media_request_cap_enabled_label.setText(
                 self.tr("media_request_cap_enabled_label")
             )
             download_limit_accessible_name = self.tr(
                 "media_request_cap_enabled_label"
-            ).rstrip(":：")
+            ).rstrip(":")
             download_limit_tooltip = self.tr("media_request_cap_enabled_tooltip")
             self.media_request_cap_enabled_check.setAccessibleName(
                 download_limit_accessible_name
@@ -283,7 +196,10 @@ class PreferencesController:
             self.open_profile_btn.setText(self.tr("open_profile"))
             self.open_local_folder_btn.setText(self.tr("open_local_folder"))
             self.patrol_group.setTitle(self.tr("patrol_group"))
-            self.patrol_media_type_label.setText(self.tr("patrol_media_type_label"))
+            self.patrol_media_type_label.setText(self.tr("media_type_label"))
+            page_limit_tooltip = self.tr("patrol_page_limit_tooltip")
+            self.patrol_page_limit_label.setToolTip(page_limit_tooltip)
+            self.patrol_page_limit.setToolTip(page_limit_tooltip)
             self._update_patrol_page_controls()
             self._update_patrol_target_button_text()
             self.update_patrol_button_state()
@@ -303,11 +219,14 @@ class PreferencesController:
             self.shutdown_after_queue_label.setText(
                 self.tr("shutdown_after_queue_label")
             )
-            shutdown_tooltip = self.tr("shutdown_after_queue_tooltip")
+            shutdown_tooltip = self.tr(
+                "shutdown_after_queue_tooltip",
+                seconds=ui_constants.SHUTDOWN_COUNTDOWN_SECONDS,
+            )
             self.shutdown_after_queue_label.setToolTip(shutdown_tooltip)
             self.shutdown_after_queue_check.setToolTip(shutdown_tooltip)
             self.shutdown_after_queue_check.setAccessibleName(
-                self.tr("shutdown_after_queue_label").rstrip(":：")
+                self.tr("shutdown_after_queue_label").rstrip(":")
             )
             if self._shutdown_countdown_dialog is not None:
                 try:
@@ -416,17 +335,16 @@ class PreferencesController:
         else:
             os.makedirs(os.path.dirname(env_file), exist_ok=True)
             with open(env_file, "w", encoding="utf-8") as f:
-                f.write("# Instagram login configuration\n")
+                f.write("# Login\n")
                 f.write("username=\n")
-                f.write("# Custom User-Agent\n")
                 f.write("user_agent=\n")
-                f.write("# Notification configuration\n")
+                f.write("# Notifications\n")
                 f.write("notification=\n")
                 f.write("notification_webhook=\n")
                 f.write("telegram_bot_token=\n")
                 f.write("telegram_chat_id=\n")
+                f.write("# Download settings\n")
                 f.write(f"save_path={self.default_save_path}\n")
-                f.write("# Download behavior\n")
                 f.write(
                     f"iphone_support={'true' if self.iphone_support else 'false'}\n"
                 )
@@ -440,13 +358,11 @@ class PreferencesController:
                 f.write("main_preview_visible=true\n")
                 f.write("patrol_media_type=posts\n")
                 f.write(f"patrol_page_limit={ui_constants.DEFAULT_PATROL_PAGE_LIMIT}\n")
-                f.write("# UI preferences\n")
+                f.write("# Interface\n")
                 f.write(f"ui_theme={self.ui_theme}\n")
                 f.write(f"ui_language={self.ui_language}\n")
                 f.write(f"close_behavior={self.close_behavior}\n")
-            ui_console.print(
-                "Created .env file. Fill in your Instagram login information."
-            )
+            ui_console.print("Created the settings file .env")
             self.save_path.setText(self.default_save_path)
             self.apply_ui_preferences(self.ui_theme, self.ui_language, persist=False)
             self.set_close_behavior(self.close_behavior, persist=False)
@@ -501,31 +417,19 @@ class PreferencesController:
                 "telegram_bot_token": self.telegram_bot_token.text(),
                 "telegram_chat_id": self.telegram_chat_id.text(),
                 "save_path": save_path_value,
-                "iphone_support": "true" if self.iphone_support else "false",
-                "profile_picture_sync": (
-                    "true" if self.profile_picture_sync_enabled else "false"
-                ),
-                "media_request_cap_enabled": (
-                    "true" if self.media_request_cap_enabled else "false"
-                ),
-                "debug_logging": ("true" if self.debug_logging_enabled else "false"),
-                "video_preview_cache_mb": str(self.video_preview_cache_mb),
-                "max_preview_images": str(self.max_preview_images),
-                "patrol_media_type": str(
-                    self.patrol_media_type.currentData() or "posts"
-                ),
-                "patrol_page_limit": str(self.patrol_page_limit.value()),
+                "iphone_support": self.iphone_support,
+                "profile_picture_sync": self.profile_picture_sync_enabled,
+                "media_request_cap_enabled": self.media_request_cap_enabled,
+                "debug_logging": self.debug_logging_enabled,
+                "video_preview_cache_mb": self.video_preview_cache_mb,
+                "max_preview_images": self.max_preview_images,
+                "patrol_media_type": self.patrol_media_type.currentData() or "posts",
+                "patrol_page_limit": self.patrol_page_limit.value(),
                 "ui_theme": self.ui_theme,
                 "ui_language": self.ui_language,
                 "close_behavior": self.close_behavior,
             }
-            existing_config = (
-                config._read_dotenv_file(app_paths.ENV_FILE)
-                if os.path.exists(app_paths.ENV_FILE)
-                else {}
-            )
-            config_changes = self._describe_config_changes(existing_config, new_config)
-            self._write_env_settings(new_config)
+            self._store_settings(new_config)
 
             # 如果输入了全新目标账号 - 保存到target.json
             target_values = self._normalize_target_values([self.target.currentText()])
@@ -540,15 +444,5 @@ class PreferencesController:
                     self.save_new_target(target_user)
             self._refresh_all_target_account_icons()
 
-            if config_changes:
-                ui_console.print("Settings updated:")
-                for change in config_changes:
-                    ui_console.print(f"- {change}")
-
         except Exception as e:
-            ui_console.print(f"Failed to save settings: {e}")
-            self._show_message_box(
-                ui_qt.QMessageBox.Icon.Critical,
-                self.tr("dialog_error_title"),
-                self.tr("save_settings_failed", error=e),
-            )
+            self._report_save_failure(e)

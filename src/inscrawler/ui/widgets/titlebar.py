@@ -85,8 +85,8 @@ class TitleBar(ui_qt.QWidget):
         max_icon = "restore" if self._window.isMaximized() else "maximize"
         self._set_button_icon(self.maximize_button, max_icon, icon_color)
         self._set_button_icon(self.close_button, "close", icon_color)
-        self.help_button.setToolTip(self._window.tr("titlebar_help_tooltip"))
-        self.settings_button.setToolTip(self._window.tr("titlebar_settings_tooltip"))
+        self.help_button.setToolTip(self._window.tr("about_title"))
+        self.settings_button.setToolTip(self._window.tr("settings_title"))
         self.minimize_button.setToolTip(self._window.tr("titlebar_minimize_tooltip"))
         self.maximize_button.setToolTip(
             self._window.tr("titlebar_restore_tooltip")

@@ -39,7 +39,67 @@ import inscrawler.ui.widgets.combo as ui_widgets_combo
 LOAD_ENV_SETTINGS = ui_preferences.PreferencesController.load_env_settings
 
 
+class _SettingsHarness(
+    ui_preferences.PreferencesController, ui_controllers_targets.TargetController
+):
+    ui_language = "en"
+
+    def __init__(self):
+        self.boxes = []
+
+    def _show_message_box(self, _icon, _title, message):
+        self.boxes.append(message)
+
+
 class EnvSettingsWriteTests(unittest.TestCase):
+    def test_changed_settings_are_saved_as_text_and_logged_in_one_line(self):
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(app_paths, "ENV_FILE", str(Path(folder) / ".env")),
+            patch.object(ui_console, "print") as log,
+        ):
+            Path(app_paths.ENV_FILE).write_text(
+                "ui_theme=light\nsession_cookie=old\n", encoding="utf-8"
+            )
+            _SettingsHarness()._save_setting(
+                ui_theme="light",
+                session_cookie="",
+                iphone_support=True,
+                profile_picture_sync=False,
+                video_preview_cache_mb=384,
+            )
+            log.assert_called_once_with(
+                "Settings updated: Cookie (cleared), iPhone quality, "
+                "Profile picture updates, Video thumbnail cache"
+            )
+            self.assertEqual(
+                config._read_dotenv_file(app_paths.ENV_FILE),
+                {
+                    "ui_theme": "light",
+                    "session_cookie": "",
+                    "iphone_support": "true",
+                    "profile_picture_sync": "false",
+                    "video_preview_cache_mb": "384",
+                },
+            )
+
+            log.reset_mock()
+            _SettingsHarness()._save_setting(iphone_support=True)
+            log.assert_not_called()
+
+    def test_a_failed_save_is_logged_and_shown_once(self):
+        harness = _SettingsHarness()
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(app_paths, "ENV_FILE", str(Path(folder) / ".env")),
+            patch.object(harness, "_write_env_settings", side_effect=OSError("full")),
+            patch.object(ui_console, "print") as log,
+        ):
+            harness._save_setting(debug_logging=True)
+
+        log.assert_called_once_with("Failed to save settings: full")
+        self.assertEqual(harness.boxes, ["Failed to save settings: full"])
+
     def test_appending_settings_preserves_unterminated_values_and_comments(self):
         for existing in (
             "username=alice",
@@ -450,7 +510,7 @@ class MainWindowMinimumHeightTests(unittest.TestCase):
                             self.assertEqual(
                                 len(set(padding.values())),
                                 1,
-                                f"Create Task visible padding differs: {padding}",
+                                f"Download Task visible padding differs: {padding}",
                             )
                             side_padding = padding["top"]
                             self.assertEqual(side_padding, expected_padding)

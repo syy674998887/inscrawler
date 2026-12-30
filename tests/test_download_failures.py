@@ -32,6 +32,8 @@ from urllib3.exceptions import (
     ProtocolError as Urllib3ProtocolError,
 )
 
+import inscrawler.diagnostics.console as diagnostics_console
+import inscrawler.downloads.accounts as downloads_accounts
 import inscrawler.downloads.avatar as downloads_avatar
 import inscrawler.downloads.checkpoints as downloads_checkpoints
 import inscrawler.downloads.control as downloads_control
@@ -117,7 +119,7 @@ class RateLimitClassificationTests(unittest.TestCase):
                         raise error
                     except Exception as caught:
                         instagram_media._iphone_unavailable(
-                            "Unable to fetch iPhone media info for post", caught
+                            "Failed to fetch iPhone media info for post", caught
                         )
                 except downloads_models.IPhoneQualityUnavailable as wrapped:
                     self.assertEqual(downloads_errors.handle_error(wrapped), expected)
@@ -176,7 +178,7 @@ class RateLimitClassificationTests(unittest.TestCase):
             "private_client_status",
             downloads_models.status_code.FAILED,
         ):
-            result = downloads_errors._err_for_unavailable_client("alice", "stories")
+            result = downloads_errors._err_for_unavailable_client()
 
         self.assertEqual(result["status"], downloads_models.status_code.FAILED)
         self.assertTrue(result["blocking_failure"])
@@ -269,7 +271,6 @@ class SerialFailurePropagationTests(unittest.TestCase):
                                 download("alice")
                             self.assertEqual(caught.exception.downloaded_count, 0)
                             self.assertEqual(caught.exception.scope_completed_count, 0)
-                            self.assertEqual(caught.exception.media_request_count, 0)
                     context.get_iphone_json.assert_called_once()
 
     def test_iphone_media_rate_wait_preserves_stop(self):
@@ -662,7 +663,7 @@ class SerialFailurePropagationTests(unittest.TestCase):
             IncompleteRead(b"partial", 8),
         )
 
-    def test_incomplete_read_retry_reuses_one_media_request_budget_slot(self):
+    def test_incomplete_read_retry_replaces_the_partial_file(self):
         first_response = Mock()
         second_response = Mock(headers={}, status_code=200)
         context = SimpleNamespace(
@@ -684,7 +685,6 @@ class SerialFailurePropagationTests(unittest.TestCase):
         context.write_raw = Mock(side_effect=write_raw)
         activity_events = []
         image_callback = Mock()
-        request_budget = downloads_models._MediaRequestBudget(1)
 
         with tempfile.TemporaryDirectory() as folder:
             target_path = Path(folder, "media.jpg")
@@ -705,7 +705,6 @@ class SerialFailurePropagationTests(unittest.TestCase):
                     "https://example.invalid/media.jpg",
                     str(target_path),
                     datetime.now(),
-                    request_budget=request_budget,
                 )
 
             self.assertEqual(target_path.read_bytes(), b"complete")
@@ -713,7 +712,6 @@ class SerialFailurePropagationTests(unittest.TestCase):
 
         self.assertEqual(attempts, [first_response, second_response])
         self.assertEqual(context.get_raw.call_count, 2)
-        self.assertEqual(request_budget.used, 1)
         delay_mock.assert_called_once_with("download")
         first_response.close.assert_called_once_with()
         second_response.close.assert_called_once_with()
@@ -820,7 +818,6 @@ class SerialFailurePropagationTests(unittest.TestCase):
         stopped = downloads_models.DownloadStopRequested()
         stopped.downloaded_count = 2
         stopped.scope_completed_count = 1
-        stopped.media_request_count = 4
         with (
             patch.object(downloads_control, "wait_if_paused"),
             patch.object(downloads_posts, "download_post_pages", side_effect=stopped),
@@ -830,7 +827,73 @@ class SerialFailurePropagationTests(unittest.TestCase):
         self.assertEqual(result["status"], downloads_models.status_code.STOPPED)
         self.assertEqual(result["downloaded_count"], 2)
         self.assertEqual(result["scope_completed_count"], 1)
-        self.assertEqual(result["media_request_count"], 4)
+
+    def test_a_download_ends_with_one_log_line_and_one_error_prefix(self):
+        status = downloads_models.status_code
+        success = {"status": status.SUCCESS, "message": "ok", "downloaded_count": 5}
+        error = ConnectionException("503 Service Unavailable")
+        for outcome, expected, lines in (
+            (
+                {"return_value": success},
+                (status.SUCCESS, "ok"),
+                [call("Download completed: @alice Stories, 5 item(s)")],
+            ),
+            (
+                {"side_effect": downloads_models.DownloadStopRequested()},
+                (status.STOPPED, "Download stopped for @alice"),
+                [call("Download stopped: @alice Stories")],
+            ),
+            (
+                {"side_effect": error},
+                (status.FAILED, f"Download failed for @alice: {error}"),
+                [],
+            ),
+        ):
+            with (
+                self.subTest(expected=expected),
+                patch.object(downloads_control, "wait_if_paused"),
+                patch.object(downloads_stories, "download_stories", **outcome),
+                patch.object(diagnostics_console, "print") as log,
+            ):
+                result = downloads_service.download_user_content("alice", "stories", 1)
+                self.assertEqual((result["status"], result["message"]), expected)
+                logged = [
+                    entry
+                    for entry in log.call_args_list
+                    if not entry.args[0].startswith("[risk]")
+                ]
+                self.assertEqual(logged, lines)
+
+    def test_an_account_is_opened_once_or_refused_with_a_reason(self):
+        status = downloads_models.status_code
+        for profile, denied, expected in (
+            (None, None, (status.USER_NOT_FOUND, "does not exist")),
+            ("profile", status.FAILED, (status.FAILED, "is private or has blocked")),
+            ("profile", None, None),
+        ):
+            with (
+                self.subTest(expected=expected),
+                patch.object(
+                    instagram_profile, "resolve_profile", return_value=profile
+                ),
+                patch.object(
+                    instagram_profile, "_ensure_accessible", return_value=denied
+                ),
+                patch.object(
+                    downloads_avatar, "sync_profile_picture_best_effort"
+                ) as sync,
+            ):
+                opened, failure = downloads_accounts.open_account("loader", "alice")
+
+            if expected is None:
+                self.assertEqual((opened, failure), ("profile", None))
+                sync.assert_called_once_with("loader", "profile", "alice")
+            else:
+                self.assertIsNone(opened)
+                self.assertEqual(failure[0], expected[0])
+                self.assertIn("@alice", failure[1])
+                self.assertIn(expected[1], failure[1])
+                sync.assert_not_called()
 
     def test_invalid_resume_cursor_shape_is_deleted(self):
         errors = (

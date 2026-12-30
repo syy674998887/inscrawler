@@ -238,16 +238,19 @@ class CookieSessionTests(unittest.TestCase):
                 ),
                 patch.object(
                     instagram_session,
-                    "_validate_session",
-                    return_value=downloads_models.status_code.SUCCESS,
-                ) as validate,
+                    "_check_login",
+                    return_value=(
+                        downloads_models.status_code.SUCCESS,
+                        "Logged in as @alice",
+                    ),
+                ) as check_login,
                 patch.object(downloads_events, "emit_api_status"),
             ):
                 loader = instagram_session.LoaderManager()._initialize_locked()
 
         try:
             self.assertIsNotNone(loader)
-            validate.assert_called_once_with(loader)
+            check_login.assert_called_once_with(loader, "alice")
             self.assertEqual(loader.context.user_id, "42")
         finally:
             if loader is not None:
@@ -347,7 +350,7 @@ class CookieSessionTests(unittest.TestCase):
                     ),
                 ):
                     self.assertEqual(
-                        instagram_session._validate_session(loader), expected
+                        instagram_session._check_login(loader, "alice")[0], expected
                     )
                     ok, seeded, _message = (
                         instagram_session._seed_session_from_cookie_text(
@@ -377,15 +380,16 @@ class CookieSessionTests(unittest.TestCase):
                 ),
             ):
                 loader = instagram_session.LoaderManager()._initialize_locked()
-                result = downloads_errors._err_for_unavailable_client("bob", "stories")
+                result = downloads_errors._err_for_unavailable_client()
 
         self.assertIsNone(loader)
         api_status.assert_called_with("auth_required")
         self.assertEqual(
             result["status"], downloads_models.status_code.AUTHORIZATION_REQUIRED
         )
-        # A blocking failure would pause the queue without the sign-in dialog.
-        self.assertNotIn("blocking_failure", result)
+        self.assertIn("login_required", result["message"])
+        # A blocking failure would pause the queue without the login dialog.
+        self.assertFalse(result["blocking_failure"])
 
     def test_failed_saved_session_does_not_revalidate_identical_cookie(self):
         cookies = {
@@ -417,8 +421,11 @@ class CookieSessionTests(unittest.TestCase):
                 ) as init_loader,
                 patch.object(
                     instagram_session,
-                    "_validate_session",
-                    return_value=downloads_models.status_code.AUTHORIZATION_REQUIRED,
+                    "_check_login",
+                    return_value=(
+                        downloads_models.status_code.AUTHORIZATION_REQUIRED,
+                        "Instagram did not accept this login",
+                    ),
                 ),
                 patch.object(
                     instagram_session, "_seed_session_from_cookie_text"

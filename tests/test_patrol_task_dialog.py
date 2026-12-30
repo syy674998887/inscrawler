@@ -192,14 +192,14 @@ class PatrolCopyAndProgressTests(unittest.TestCase):
             "en": {
                 "add_patrol_task": "Add Auto Patrol",
                 "patrol_choose_targets": "Patrol Target Accounts ({selected}/{total})",
-                "patrol_task_title": "Task Details",
+                "task_details_title": "Task Details",
                 "patrol_target_metrics": "Checked: {checked}    Downloaded: {downloaded}",
                 "patrol_task_queue_label": "Auto Patrol - {media}: {completed}/{total}",
             },
             "zh": {
                 "add_patrol_task": "添加自动巡逻",
                 "patrol_choose_targets": "巡逻目标账号 ({selected}/{total})",
-                "patrol_task_title": "任务详情",
+                "task_details_title": "任务详情",
                 "patrol_target_metrics": "检查: {checked}    下载: {downloaded}",
                 "patrol_task_queue_label": "自动巡逻 - {media}: {completed}/{total}",
             },
@@ -426,12 +426,12 @@ class PatrolTaskDialogTests(unittest.TestCase):
         self.assertTrue(unlimited._request_cap_caption.isHidden())
         self.assertTrue(unlimited._request_cap_value.isHidden())
 
-    def test_paged_patrol_details_show_detection_pages(self):
+    def test_paged_patrol_details_show_pages_to_check(self):
         dialog = self._patrol_dialog()
 
         self.assertFalse(dialog._depth_caption.isHidden())
         self.assertFalse(dialog._depth_value.isHidden())
-        self.assertEqual(dialog._depth_caption.text(), "检测页数:")
+        self.assertEqual(dialog._depth_caption.text(), "检查页数:")
         self.assertEqual(dialog._depth_value.text(), "5")
 
     def test_full_patrol_media_details_omit_the_page_row(self):

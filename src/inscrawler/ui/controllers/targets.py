@@ -111,7 +111,7 @@ class TargetController:
 
         msg = self._create_standard_message_box(
             ui_qt.QMessageBox.Icon.Question,
-            self.tr("confirm_remove_target_title"),
+            self.tr("remove_target"),
             self.tr("confirm_remove_target_message", username=target_username),
             ui_qt.QMessageBox.StandardButton.Yes | ui_qt.QMessageBox.StandardButton.No,
             default_button=ui_qt.QMessageBox.StandardButton.No,
@@ -165,7 +165,7 @@ class TargetController:
                     break
 
         self._set_patrol_target_options(remaining, preserve_selection=True)
-        ui_console.print(f"Target account @{target_username} removed from saved list")
+        ui_console.print(f"Target account @{target_username} removed")
         return True
 
     def _selected_patrol_targets(self):
@@ -351,33 +351,30 @@ class TargetController:
             "username": "Username",
             "session_cookie": "Cookie",
             "user_agent": "User-Agent",
-            "notification": "Notification",
-            "notification_webhook": "Discord webhook",
-            "telegram_bot_token": "Telegram bot token",
-            "telegram_chat_id": "Telegram chat id",
+            "notification": "Notifications",
+            "notification_webhook": "Webhook",
+            "telegram_bot_token": "Bot Token",
+            "telegram_chat_id": "Chat ID",
             "save_path": "Save path",
-            "iphone_support": "iPhone support",
+            "iphone_support": "iPhone quality",
             "profile_picture_sync": "Profile picture updates",
             "media_request_cap_enabled": "Download limit",
             "debug_logging": "Debug logging",
             "video_preview_cache_mb": "Video thumbnail cache",
             "max_preview_images": "Preview count",
             "patrol_media_type": "Patrol media type",
-            "patrol_page_limit": "Patrol page limit",
+            "patrol_page_limit": "Patrol pages to check",
             "ui_theme": "Theme",
             "ui_language": "Language",
             "close_behavior": "Close behavior",
         }
         changes = []
         for key, new_value in new_config.items():
-            if new_value is None:
+            new_value = new_value.strip()
+            if existing_config.get(key, "") == new_value:
                 continue
-            old_value = str(existing_config.get(key, "")).strip()
-            new_value = str(new_value or "").strip()
-            if old_value == new_value:
-                continue
-            action = "cleared" if old_value and not new_value else "updated"
-            changes.append(f"{labels.get(key, key)} {action}")
+            label = labels.get(key, key)
+            changes.append(label if new_value else f"{label} (cleared)")
         return changes
 
     def save_new_target(self, username):
@@ -399,10 +396,10 @@ class TargetController:
             self._write_target_values(target)
             self._add_target_item(username)
             self._add_patrol_target_option(username, selected=True)
-            ui_console.print(f"New account @{username} added")
+            ui_console.print(f"Target account @{username} added")
             return True
         except Exception as e:
-            ui_console.print(f"Failed to save new account: {e}")
+            ui_console.print(f"Failed to add target account @{username}: {e}")
             return False
 
     def _current_target_user(self, warn=True):

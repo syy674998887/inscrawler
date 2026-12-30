@@ -31,6 +31,7 @@ import inscrawler.downloads.files as downloads_files
 import inscrawler.downloads.highlights as downloads_highlights
 import inscrawler.downloads.models as downloads_models
 import inscrawler.downloads.posts as downloads_posts
+import inscrawler.downloads.results as downloads_results
 import inscrawler.downloads.runtime as downloads_runtime
 import inscrawler.downloads.stories as downloads_stories
 import inscrawler.downloads.transfer as downloads_transfer
@@ -1003,7 +1004,7 @@ class PatrolDownloadTests(unittest.TestCase):
         )
 
         self.assertEqual(result["status"], downloads_models.status_code.STOPPED)
-        self.assertIn("earlier checkpoint was retained", result["message"])
+        self.assertIn("earlier one was kept", result["message"])
         self.assertEqual(observer["save"].call_count, 2)
         observer["delete"].assert_not_called()
 
@@ -1109,6 +1110,39 @@ class PatrolDownloadTests(unittest.TestCase):
             updates=1,
             downloaded=1,
         )
+
+    def test_patrol_message_names_each_outcome(self):
+        checked = "Patrol checked 12 posts for @alice: "
+        for counts, expected in (
+            ((0, 0, 0, 0), "Patrol found no posts for @alice"),
+            ((12, 12, 0, 0), f"{checked}no updates"),
+            ((12, 11, 0, 0), f"{checked}11 already downloaded, 1 unresolved"),
+            (
+                (12, 10, 2, 1, 1),
+                f"{checked}found 2 update(s), downloaded 1, download failures 1",
+            ),
+        ):
+            with self.subTest(counts=counts):
+                self.assertEqual(
+                    downloads_results._patrol_content_message(
+                        "alice", "posts", *counts
+                    ),
+                    expected,
+                )
+
+    def test_story_patrol_reports_a_checkpoint_as_a_login_problem(self):
+        error = AbortDownloadException("400 Bad Request: checkpoint_required")
+        with (
+            patch.object(downloads_runtime.runtime, "iphone_support_enabled", True),
+            patch.object(CountingIterator, "__next__", side_effect=error),
+        ):
+            result, _loader, _existing_mock, download_mock = self._run_stories([False])
+
+        self.assertEqual(
+            result["status"], downloads_models.status_code.AUTHORIZATION_REQUIRED
+        )
+        self.assertIn("checkpoint_required", result["message"])
+        download_mock.assert_not_called()
 
     def test_highlights_patrol_consumes_all_items_across_all_collections(self):
         (
@@ -1473,7 +1507,7 @@ class PatrolDownloadTests(unittest.TestCase):
         delay_mock.assert_called_once_with("user_switch")
         self.assertEqual(result["status"], downloads_models.status_code.FAILED)
         self.assertEqual(result["downloaded_count"], 1)
-        self.assertIn("failed targets 1", result["message"])
+        self.assertIn("failed accounts 1", result["message"])
 
     def test_patrol_stops_after_loader_wide_failure(self):
         failed_result = patrol_result(
@@ -1545,7 +1579,7 @@ class PatrolDownloadTests(unittest.TestCase):
                 self.assertEqual(result["status"], downloads_models.status_code.FAILED)
                 self.assertEqual(result["downloaded_count"], 1)
                 self.assertIn(expected_message, result["message"])
-                self.assertIn("failed targets 1", result["message"])
+                self.assertIn("failed accounts 1", result["message"])
 
     def test_failed_child_keeps_cursor_owned_by_serial_download(self):
         failed_result = patrol_result(checked=1, already=0, updates=1, downloaded=0)

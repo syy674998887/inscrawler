@@ -221,13 +221,7 @@ class PatrolTargetSelectionDialog(ui_qt.QDialog):
             for row in range(self._target_list.count())
             if self._target_list.item(row).checkState() == ui_qt.Qt.CheckState.Checked
         )
-        self._selected_count.setText(
-            self._window.tr(
-                "patrol_selected_count",
-                selected=selected,
-                total=self._target_list.count(),
-            )
-        )
+        self._selected_count.setText(f"{selected}/{self._target_list.count()}")
 
     def _retranslate(self):
         self.setWindowTitle(self._window.tr("patrol_target_selector_title"))
@@ -235,7 +229,7 @@ class PatrolTargetSelectionDialog(ui_qt.QDialog):
             self._window.tr("patrol_target_search_placeholder")
         )
         self._cancel_btn.setText(self._window.tr("cancel"))
-        self._apply_btn.setText(self._window.tr("patrol_apply_selection"))
+        self._apply_btn.setText(self._window.tr("ok"))
 
     def _refresh_theme(self):
         colors = self._window._theme_tokens()

@@ -6,7 +6,7 @@ import os
 
 import inscrawler.diagnostics.console as diagnostics_console
 import inscrawler.diagnostics.risk as diagnostics_risk
-import inscrawler.downloads.avatar as downloads_avatar
+import inscrawler.downloads.accounts as downloads_accounts
 import inscrawler.downloads.control as downloads_control
 import inscrawler.downloads.errors as downloads_errors
 import inscrawler.downloads.events as downloads_events
@@ -15,7 +15,6 @@ import inscrawler.downloads.models as downloads_models
 import inscrawler.downloads.results as downloads_results
 import inscrawler.downloads.runtime as downloads_runtime
 import inscrawler.downloads.transfer as downloads_transfer
-import inscrawler.instagram.profile as instagram_profile
 import inscrawler.instagram.session as instagram_session
 
 
@@ -26,41 +25,18 @@ def download_highlights(
     media_request_cap=None,
 ):
     patrol_mode = bool(patrol_mode)
-    budget = (
-        None if patrol_mode else downloads_models._MediaRequestBudget(media_request_cap)
-    )
     downloaded = checked = already_downloaded = updates_found = 0
     download_failed = 0
     L = instagram_session.get_loader()
     if L is None:
-        result = downloads_errors._err_for_unavailable_client(
-            target_username, "highlights"
-        )
         return downloads_results._content_result(
-            result["status"],
-            result["message"],
-            patrol_mode=patrol_mode,
-            blocking_failure=result.get("blocking_failure", False),
+            **downloads_errors._err_for_unavailable_client(), patrol_mode=patrol_mode
         )
 
     try:
-        profile = instagram_profile.resolve_profile(L, target_username)
-        if profile is None:
-            return downloads_results._content_result(
-                downloads_models.status_code.USER_NOT_FOUND,
-                f"User @{target_username} does not exist",
-                patrol_mode=patrol_mode,
-            )
-
-        accessible = instagram_profile._ensure_accessible(L, profile)
-        if accessible:
-            return downloads_results._content_result(
-                accessible,
-                f"Cannot access @{target_username} ({accessible})",
-                patrol_mode=patrol_mode,
-            )
-
-        downloads_avatar.sync_profile_picture_best_effort(L, profile, target_username)
+        profile, failure = downloads_accounts.open_account(L, target_username)
+        if failure is not None:
+            return downloads_results._content_result(*failure, patrol_mode=patrol_mode)
 
         base_folder = downloads_files.build_save_path(target_username, "highlights")
         os.makedirs(base_folder, exist_ok=True)
@@ -77,7 +53,7 @@ def download_highlights(
             s = downloads_errors.handle_error(e)
             return downloads_results._content_result(
                 s,
-                f"Error fetching highlights for {target_username}: {e}",
+                f"Error fetching highlights for @{target_username}: {e}",
                 patrol_mode=patrol_mode,
             )
 
@@ -115,7 +91,7 @@ def download_highlights(
                             and getattr(h, "_items", None) is not None
                         ):
                             raise downloads_models.IPhoneQualityUnavailable(
-                                f"iPhone quality unavailable while fetching highlight '{h.title}': {e}"
+                                f"iPhone quality unavailable: {e}"
                             ) from e
                         raise
             except downloads_models.DownloadStopRequested:
@@ -125,9 +101,7 @@ def download_highlights(
                 # determines whether the queue may continue with other targets.
                 s = downloads_errors.handle_error(e)
                 fetch_error = (s, f"Error fetching items for '{h.title}': {e}")
-                diagnostics_console.print(
-                    f"Highlights aborted by {type(e).__name__}: {e}"
-                )
+                diagnostics_console.print(f"Fetch aborted by {type(e).__name__}")
                 break
 
             for item_index, item in enumerate(items):
@@ -140,7 +114,7 @@ def download_highlights(
                         download_failed += 1
                         fetch_error = (
                             downloads_models.status_code.FAILED,
-                            f"Unable to derive a filename for an item in '{h.title}'",
+                            f"Failed to generate a filename for an item in '{h.title}'",
                         )
                         break
                     continue
@@ -161,7 +135,6 @@ def download_highlights(
                             item,
                             paths,
                             download_category="highlights",
-                            request_budget=budget,
                         ):
                             downloaded += 1
                             downloads_events._emit_item_completed(
@@ -174,7 +147,7 @@ def download_highlights(
                             if not patrol_mode:
                                 fetch_error = (
                                     downloads_models.status_code.FAILED,
-                                    f"Failed downloading an item for '{h.title}'",
+                                    f"Failed to download an item for '{h.title}'",
                                 )
                     except downloads_models.DownloadStopRequested:
                         raise
@@ -186,7 +159,7 @@ def download_highlights(
                             f"Error downloading item for '{h.title}': {e}",
                         )
                         diagnostics_console.print(
-                            f"Highlights download aborted by {type(e).__name__}: {e}"
+                            f"Download aborted by {type(e).__name__}"
                         )
 
                     if (
@@ -195,12 +168,14 @@ def download_highlights(
                         or highlight_index + 1 < len(highlights)
                     ):
                         if (
-                            fetch_error is None
-                            and budget is not None
-                            and budget.exhausted
+                            not patrol_mode
+                            and fetch_error is None
+                            and downloads_results._limit_reached(
+                                downloaded, media_request_cap
+                            )
                         ):
-                            return downloads_results._media_cap_result(
-                                target_username, downloaded, budget
+                            return downloads_results._limit_result(
+                                target_username, downloaded
                             )
                         if (
                             fetch_error is None
@@ -223,7 +198,6 @@ def download_highlights(
                 already_downloaded_count=already_downloaded,
                 updates_found_count=updates_found,
                 download_failed_count=download_failed,
-                budget=budget,
             )
 
         if patrol_mode:
@@ -248,7 +222,7 @@ def download_highlights(
             message = (
                 f"Downloaded {downloaded} new highlight items for @{target_username}"
                 if highlights
-                else f"No highlights found for {target_username}"
+                else f"No highlights found for @{target_username}"
             )
         return downloads_results._content_result(
             downloads_models.status_code.FAILED
@@ -262,7 +236,6 @@ def download_highlights(
             updates_found_count=updates_found,
             download_failed_count=download_failed,
             scope_completed_count=1,
-            budget=budget,
         )
     except downloads_models.DownloadStopRequested as e:
         if patrol_mode:
@@ -278,7 +251,6 @@ def download_highlights(
             )
         e.downloaded_count = downloaded
         e.scope_completed_count = 0
-        e.media_request_count = budget.used
         raise
     finally:
         downloads_events.emit_download_status("idle")
