@@ -418,7 +418,7 @@ class ShutdownAfterQueueQueueEndTests(unittest.TestCase):
                 target,
                 success=False,
                 error_msg="login required",
-                auth_required=True,
+                blocking_failure=True,
             )
 
         hook.assert_not_called()

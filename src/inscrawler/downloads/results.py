@@ -17,7 +17,6 @@ def _content_result(
     updates_found_count=0,
     download_failed_count=0,
     scope_completed_count=0,
-    completion_reason=None,
     blocking_failure=False,
 ):
     result = {
@@ -46,8 +45,6 @@ def _content_result(
         )
     else:
         result["scope_completed_count"] = scope_completed_count
-    if completion_reason:
-        result["completion_reason"] = completion_reason
     if blocking_failure:
         result["blocking_failure"] = True
     return result
@@ -65,7 +62,6 @@ def _limit_result(target_username, downloaded, **details):
         downloads_models.status_code.SUCCESS,
         message,
         downloaded,
-        completion_reason="media_request_cap",
         **details,
     )
 

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import os
-
 import inscrawler.diagnostics.console as diagnostics_console
 import inscrawler.diagnostics.risk as diagnostics_risk
 import inscrawler.downloads.control as downloads_control
@@ -15,7 +13,6 @@ import inscrawler.downloads.posts as downloads_posts
 import inscrawler.downloads.runtime as downloads_runtime
 import inscrawler.downloads.stories as downloads_stories
 import inscrawler.instagram.session as instagram_session
-import inscrawler.paths as app_paths
 
 
 def config_settings(
@@ -99,21 +96,6 @@ def config_settings(
     # 才会在下次 get_loader() 触发重新初始化。
     instagram_session._loader_manager.invalidate()
 
-    return {
-        "has_username": bool(downloads_runtime.runtime.login_username),
-        "has_session": bool(downloads_runtime.runtime.login_username)
-        and os.path.exists(
-            os.path.join(
-                app_paths.SESSION_DIR, downloads_runtime.runtime.login_username.lower()
-            )
-        ),
-        "has_webhook": bool(downloads_runtime.runtime.webhook),
-        "has_telegram": bool(
-            downloads_runtime.runtime.telegram_bot_token
-            and downloads_runtime.runtime.telegram_chat_id
-        ),
-    }
-
 
 def _download_user_content_impl(
     target_username,
@@ -171,35 +153,13 @@ def _download_user_content_impl(
                 "message": f"Unknown media type: {download_media_type}",
             }
 
-        if result is None:
-            return {
-                "status": downloads_models.status_code.FAILED,
-                "message": f"Download returned no result for @{target_username}",
-            }
-        if not isinstance(result, dict):
-            return {
-                "status": downloads_models.status_code.FAILED,
-                "message": f"Download returned an unexpected type: {type(result)}",
-            }
-        if result.get("status") != downloads_models.status_code.SUCCESS:
-            return result
-
-        downloaded_count = result.get("downloaded_count", 0)
-        diagnostics_console.print(
-            f"Download completed: @{target_username} "
-            f"{download_media_type.capitalize()}, {downloaded_count} item(s)"
-        )
-        final_result = dict(result)
-        final_result.update(
-            {
-                "status": downloads_models.status_code.SUCCESS,
-                "message": result.get(
-                    "message", f"Download completed for @{target_username}"
-                ),
-                "downloaded_count": downloaded_count,
-            }
-        )
-        return final_result
+        if result["status"] == downloads_models.status_code.SUCCESS:
+            diagnostics_console.print(
+                f"Download completed: @{target_username} "
+                f"{download_media_type.capitalize()}, "
+                f"{result['downloaded_count']} item(s)"
+            )
+        return result
 
     except downloads_models.DownloadStopRequested as e:
         diagnostics_console.print(

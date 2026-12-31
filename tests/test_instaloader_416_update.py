@@ -933,6 +933,7 @@ class Instaloader416UpdateTests(unittest.TestCase):
             with self.assertRaises(downloads_models.DownloadStopRequested):
                 controller.sleep(666)
 
+    @patch.dict("os.environ", user_agent="offline")
     def test_loader_uses_cooperative_rate_controller(self):
         loader = instagram_session.init_base_loader()
         try:
@@ -950,6 +951,7 @@ class IPhoneBearerTokenTests(unittest.TestCase):
 
     _PATH = "api/v1/feed/reels_media/?reel_ids=12345"
 
+    @patch.dict("os.environ", user_agent="offline")
     def test_app_loader_sends_the_derived_token_instead_of_cookies(self):
         loader = instagram_session.init_base_loader()
         try:

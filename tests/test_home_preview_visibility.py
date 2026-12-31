@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 import inscrawler.ui.i18n.text as ui_i18n_text
 import inscrawler.ui.main_window as ui_main_window
 import inscrawler.ui.theme.manager as ui_theme_manager
+import inscrawler.ui.theme.styles as ui_theme_styles
 
 
 class _HomePreviewHarness:
@@ -33,7 +34,7 @@ class _HomePreviewHarness:
         self._main_preview_thumbnails_visible = True
         self._loading_settings = False
         self.current_preview_images = ["first.jpg", "second.mp4"]
-        self._write_env_settings = Mock()
+        self._save_setting = Mock()
 
         self.preview_group = QGroupBox("下载预览")
         self.preview_group.resize(600, 320)
@@ -148,16 +149,10 @@ class HomePreviewVisibilityTests(unittest.TestCase):
         harness = self.harness
 
         harness.preview_visibility_button.click()
-        self.assertEqual(
-            harness._write_env_settings.call_args.args[0],
-            {"main_preview_visible": "false"},
-        )
+        harness._save_setting.assert_called_with(main_preview_visible=False)
 
         harness.preview_visibility_button.click()
-        self.assertEqual(
-            harness._write_env_settings.call_args.args[0],
-            {"main_preview_visible": "true"},
-        )
+        harness._save_setting.assert_called_with(main_preview_visible=True)
 
     def test_language_theme_and_title_position_sync_without_changing_state(self):
         harness = self.harness
@@ -192,15 +187,10 @@ class HomePreviewVisibilityTests(unittest.TestCase):
         class StyleHarness:
             ui_theme = "dark"
             _normalize_theme_key = staticmethod(lambda value: value)
-            _section_title_background = staticmethod(
-                ui_theme_manager.ThemeController._section_title_background
-            )
 
         harness = StyleHarness()
         colors = ui_theme_manager.ThemeController._theme_tokens(harness)
-        title_background = ui_theme_manager.ThemeController._section_title_background(
-            colors
-        )
+        title_background = ui_theme_styles.section_title_background(colors)
         stylesheet = ui_theme_manager.ThemeController._build_application_stylesheet(
             harness, colors
         )

@@ -362,6 +362,7 @@ class TargetController:
             "debug_logging": "Debug logging",
             "video_preview_cache_mb": "Video thumbnail cache",
             "max_preview_images": "Preview count",
+            "main_preview_visible": "Download preview",
             "patrol_media_type": "Patrol media type",
             "patrol_page_limit": "Patrol pages to check",
             "ui_theme": "Theme",

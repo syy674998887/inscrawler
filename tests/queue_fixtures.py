@@ -130,6 +130,7 @@ def make_queue_target():
         "_cancel_queue_handoff",
         "_start_queue_handoff_target",
         "_restore_deferred_tasks",
+        "_start_next_task_or_finish",
         "_finish_download_queue",
         "_notify_download_summary",
     ):

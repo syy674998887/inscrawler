@@ -11,6 +11,7 @@ from instaloader import (
     Instaloader,
     RateController,
 )
+from instaloader.exceptions import AbortDownloadException
 
 import inscrawler.config as config
 import inscrawler.diagnostics.classification as diagnostics_classification
@@ -77,71 +78,16 @@ def init_base_loader() -> Instaloader:
     return L
 
 
-def _context_errors_after(context, error_log_start):
-    try:
-        return tuple(list(context.error_log)[error_log_start:])
-    except Exception:
-        return ()
-
-
-def _context_reported_api_rate_limit(context, error_log_start):
-    """Whether test_login() swallowed an explicit temporary API limit."""
-    return any(
-        diagnostics_classification._looks_like_instagram_api_rate_limit(error)
-        for error in _context_errors_after(context, error_log_start)
-    )
-
-
-def _reports_authorization_failure(error):
-    """Whether a login check was rejected, rather than failing in transit."""
-    text = str(error).lower()
-    if any(
-        marker in text
-        for marker in (
-            "checkpoint_required",
-            "challenge_required",
-            "feedback_required",
-            "login_required",
-            "login page",
-            "logged out",
-        )
-    ):
-        return True
-    return (
-        diagnostics_classification._looks_like_instagram_api_status(text, 401)
-        and "unauthorized" in text
-    )
-
-
-def _context_reported_authorization_failure(context, error_log_start):
-    return any(
-        _reports_authorization_failure(error)
-        for error in _context_errors_after(context, error_log_start)
-    )
-
-
 def _login_check_status(error):
-    """Classify a raised login failure by the same rules as a swallowed one."""
+    """Classify a failed login check; a bare 401 also rejects the login."""
     status = downloads_errors.handle_error(error)
-    failed = status == downloads_models.status_code.FAILED
-    if failed and _reports_authorization_failure(error):
+    if (
+        status == downloads_models.status_code.FAILED
+        and diagnostics_classification._looks_like_instagram_api_status(error, 401)
+        and "unauthorized" in str(error).lower()
+    ):
         return downloads_models.status_code.AUTHORIZATION_REQUIRED
     return status
-
-
-def _missing_test_login_user_status(context, error_log_start):
-    if _context_reported_api_rate_limit(context, error_log_start):
-        return downloads_models.status_code.RATE_LIMITED
-    if _context_reported_authorization_failure(context, error_log_start):
-        return downloads_models.status_code.AUTHORIZATION_REQUIRED
-    if _context_errors_after(context, error_log_start):
-        return downloads_models.status_code.FAILED
-    return downloads_models.status_code.AUTHORIZATION_REQUIRED
-
-
-def _risk_note_context_errors(context, error_log_start):
-    for error in _context_errors_after(context, error_log_start):
-        diagnostics_risk._risk_note_incident(error)
 
 
 def _api_status_for_failure(status):
@@ -171,18 +117,18 @@ def _check_login(L: Instaloader, username: str) -> tuple[str, str]:
     用户 ID 一致，再核对配置用户名。T3 会保留异常分类，不把请求失败当成功。
     同时保留上游吞异常后的 error_log 分类，方便移除临时修复时维持行为。
     """
+    logged = len(L.context.error_log)
     try:
-        error_log_start = len(getattr(L.context, "error_log", ()))
         diagnostics_risk._risk_api("session")
         actual = L.test_login()
+        if not actual and len(L.context.error_log) > logged:
+            raise AbortDownloadException(L.context.error_log[-1])
     except Exception as e:
         status = _login_check_status(e)
         return status, _login_failure_message(status, e)
-    _risk_note_context_errors(L.context, error_log_start)
     if not actual:
-        status = _missing_test_login_user_status(L.context, error_log_start)
-        errors = _context_errors_after(L.context, error_log_start)
-        return status, _login_failure_message(status, errors[-1] if errors else None)
+        status = downloads_models.status_code.AUTHORIZATION_REQUIRED
+        return status, _login_failure_message(status)
     if actual.lower() != username.lower():
         return (
             downloads_models.status_code.AUTHORIZATION_REQUIRED,
@@ -200,7 +146,7 @@ _IGNORED_COOKIE_NAMES = frozenset({"dpr", "wd", "ps_l", "ps_n"})
 # One Netscape cookies.txt record, the default export of browser extensions
 # such as Get cookies.txt LOCALLY: domain, subdomain flag, path, secure,
 # expiry, name and value, separated by tabs. Saving the GUI field joins its
-# lines with spaces, so records are matched one by one rather than per line.
+# lines, so records are matched one by one rather than per line.
 _NETSCAPE_COOKIE_RECORD = re.compile(
     r"(\S+)\t(?:TRUE|FALSE)\t\S*\t(?:TRUE|FALSE)\t\d+\t(\S+)\t(\S*)"
 )
@@ -226,7 +172,7 @@ def _parse_cookie_header(text: str) -> dict:
                 ".instagram.com"
             )
         )
-    for pair in text.replace("\n", ";").split(";"):
+    for pair in re.split(r"[;\r\n]", text):
         pair = pair.strip()
         if not pair or "=" not in pair:
             continue
@@ -234,8 +180,7 @@ def _parse_cookie_header(text: str) -> dict:
         name = name.strip()
         if not name or name in _IGNORED_COOKIE_NAMES:
             continue
-        value = value.strip().strip('"').strip("'")
-        cookies[name] = value
+        cookies[name] = value.strip().strip("\"'").strip()
     return cookies
 
 
@@ -305,52 +250,39 @@ def _should_reseed_from_cookie_before_pickle_validation(session_path: str) -> bo
     return True
 
 
-def _seed_session_from_cookie_text(L: Instaloader, expected_username: str):
+def _seed_session_from_cookie_text(L: Instaloader, username: str):
     """Inject parsed cookies, verify the authenticated user, save pickle.
 
-    Returns (ok: bool, status: str, message: str). status is a status_code value.
+    Returns (status, message); status is a status_code value.
     """
-    auth_required = downloads_models.status_code.AUTHORIZATION_REQUIRED
-    cookie_text = (downloads_runtime.runtime.session_cookie_text or "").strip()
-    if not cookie_text:
-        return False, auth_required, "Cookie is missing"
-
-    cookies = _parse_cookie_header(cookie_text)
+    cookies = _parse_cookie_header(downloads_runtime.runtime.session_cookie_text)
     missing = _missing_required_cookies(cookies)
     if missing:
         return (
-            False,
-            auth_required,
+            downloads_models.status_code.AUTHORIZATION_REQUIRED,
             f"Cookie is incomplete: missing {', '.join(missing)}",
         )
-
-    username = (expected_username or "").strip()
-    if not username:
-        return False, auth_required, "Username is missing"
 
     try:
         L.load_session(username, cookies)
     except Exception as e:
         return (
-            False,
             downloads_models.status_code.FAILED,
             f"Failed to load the Cookie: {e}",
         )
 
     status, message = _check_login(L, username)
     if status != downloads_models.status_code.SUCCESS:
-        return False, status, message
+        return status, message
 
-    os.makedirs(app_paths.SESSION_DIR, exist_ok=True)
     try:
         L.save_session_to_file(os.path.join(app_paths.SESSION_DIR, username.lower()))
     except Exception as e:
         return (
-            False,
             downloads_models.status_code.FAILED,
             f"Failed to save the login: {e}",
         )
-    return True, status, message
+    return status, message
 
 
 class LoaderManager:
@@ -447,8 +379,6 @@ class LoaderManager:
         session_path = os.path.join(
             app_paths.SESSION_DIR, runtime.login_username.lower()
         )
-        runtime.private_client_status = downloads_models.status_code.SUCCESS
-        runtime.private_client_message = ""
 
         # --- Path 1: existing pickle ---
         # If a complete Cookie header is present and differs from the saved
@@ -498,8 +428,8 @@ class LoaderManager:
         L = init_base_loader()
         downloads_events.emit_api_status("login")
         diagnostics_risk._risk_session("cookie_reseeding")
-        ok, status, message = _seed_session_from_cookie_text(L, runtime.login_username)
-        if not ok:
+        status, message = _seed_session_from_cookie_text(L, runtime.login_username)
+        if status != downloads_models.status_code.SUCCESS:
             diagnostics_risk._risk_session("cookie_reseed_failed")
             try:
                 L.close()

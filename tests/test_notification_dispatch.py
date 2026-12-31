@@ -56,7 +56,7 @@ class NotificationDispatchTests(unittest.TestCase):
                     ui_execution.QueueExecutionController.handle_task_complete(
                         target,
                         success=outcome == "success",
-                        auth_required=outcome == "auth",
+                        blocking_failure=outcome == "auth",
                         error_msg="test failure",
                     )
 

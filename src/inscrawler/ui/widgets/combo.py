@@ -241,6 +241,7 @@ class AlignedComboBox(ui_qt.QComboBox):
         self._popup_open = False
         self._popup_hiding = False
         self._popup_frame = ComboPopupFrame(self)
+        self.setFocusPolicy(ui_qt.Qt.FocusPolicy.StrongFocus)
         app = ui_qt.QApplication.instance()
         if app is not None:
             app.installEventFilter(self)

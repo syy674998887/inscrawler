@@ -384,8 +384,7 @@ class PreferencesController:
             if stripped and not stripped.startswith("#") and "=" in stripped:
                 key = stripped.split("=", 1)[0].strip()
                 if key in config_updates:
-                    if config_updates[key] is not None:
-                        updated_lines.append(f"{key}={config_updates[key]}\n")
+                    updated_lines.append(f"{key}={config_updates[key]}\n")
                     updated_keys.add(key)
                 else:
                     updated_lines.append(line)
@@ -393,7 +392,7 @@ class PreferencesController:
                 updated_lines.append(line)
 
         for key, value in config_updates.items():
-            if key not in updated_keys and value is not None:
+            if key not in updated_keys:
                 if updated_lines and not updated_lines[-1].endswith("\n"):
                     updated_lines[-1] += "\n"
                 updated_lines.append(f"{key}={value}\n")
@@ -408,9 +407,10 @@ class PreferencesController:
 
             new_config = {
                 "username": self.username.text(),
-                "session_cookie": " ".join(
-                    self.session_cookie.text().splitlines()
-                ).strip(),
+                "session_cookie": "; ".join(
+                    line.strip(" ;")
+                    for line in self.session_cookie.text().strip().splitlines()
+                ),
                 "user_agent": self.user_agent.text().strip(),
                 "notification": self.notification.currentData() or "",
                 "notification_webhook": self.webhook.text(),

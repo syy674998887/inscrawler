@@ -52,7 +52,6 @@ class AppPaths:
 
 
 app_paths = AppPaths(default_home())
-APP_DIR = PROJECT_DIR = str(app_paths.home)
 ENV_FILE = str(app_paths.env)
 SESSION_DIR = str(app_paths.session)
 TASKS_DIR = str(app_paths.tasks)

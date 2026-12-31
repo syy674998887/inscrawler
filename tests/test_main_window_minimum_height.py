@@ -372,7 +372,7 @@ class MainWindowMinimumHeightTests(unittest.TestCase):
         self.assertTrue(all(not isValid(popup) for popup in popups))
         self.assertEqual(self.window._combo_boxes, original_combos)
 
-    def test_scrolling_over_a_closed_field_keeps_its_value(self):
+    def test_scrolling_over_a_closed_field_keeps_its_value_and_the_focus(self):
         def scroll(field, delta):
             center = field.rect().center()
             QApplication.sendEvent(
@@ -408,6 +408,7 @@ class MainWindowMinimumHeightTests(unittest.TestCase):
                 value = field.currentIndex if is_combo else field.value
                 field.setEnabled(True)
                 before = value()
+                self.assertEqual(field.focusPolicy(), Qt.FocusPolicy.StrongFocus, name)
                 for delta in (-120, 120):
                     with self.subTest(field=name, delta=delta):
                         scroll(field, delta)
@@ -416,7 +417,7 @@ class MainWindowMinimumHeightTests(unittest.TestCase):
 
     def test_cookie_save_normalizes_pasted_line_breaks(self):
         self.window.session_cookie.setText(
-            "sessionid=sid;\r\nds_user_id=42;\ncsrftoken=csrf"
+            "\nsessionid=sid;\r\nds_user_id=42\ncsrftoken=csrf"
         )
         with (
             patch.object(self.window, "_write_env_settings") as writer,

@@ -143,43 +143,21 @@ class QueueControls:
         self._thread_pipeline_stop_requested = False
         self.queue_paused = False
         downloads_control.resume_downloads()
-        try:
-            downloads_control.clear_stop_request()
-        except Exception:
-            pass
+        downloads_control.clear_stop_request()
         return True
 
     def _start_queue_handoff_target(self):
         """Start the row snapshotted when Start Task was pressed."""
-        if self._download_stop_reason != "handoff":
-            return False
         target_id = self._queue_handoff_target_id
-        self._download_stop_reason = None
-        self._queue_handoff_target_id = None
-        self._thread_pipeline_stop_requested = False
-        self.queue_paused = False
-        downloads_control.resume_downloads()
-        try:
-            downloads_control.clear_stop_request()
-        except Exception:
-            pass
-
-        def can_start(entry):
-            return bool(
-                tasks_schema._is_runnable_task(entry.get("task"), entry.get("status"))
-            )
+        if not self._cancel_queue_handoff():
+            return False
 
         target_index = self._queue_index_for_task_id(target_id)
         if target_index is not None:
-            target_entry = self.queue_items[target_index]
-            if not can_start(target_entry):
-                target_index = None
-        if target_index is not None:
-            self.start_task_by_index(
-                target_index,
-                apply_user_switch_delay=True,
-            )
-            return True
+            entry = self.queue_items[target_index]
+            if tasks_schema._is_runnable_task(entry.get("task"), entry.get("status")):
+                self.start_task_by_index(target_index, apply_user_switch_delay=True)
+                return True
 
         self.queue_running = False
         self.current_queue_index = None

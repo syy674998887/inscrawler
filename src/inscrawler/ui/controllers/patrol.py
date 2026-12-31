@@ -146,10 +146,7 @@ class PatrolController:
         if getattr(self, "download_thread", None) is not None:
             self._shutdown_download_thread()
 
-        try:
-            downloads_control.clear_stop_request()
-        except Exception:
-            pass
+        downloads_control.clear_stop_request()
 
         media_type = str(task.get("download_media_type") or "posts").strip().lower()
         page_limit = task.get("page_limit")
@@ -170,11 +167,6 @@ class PatrolController:
         download_settings = dict(
             username_input=self.username.text().strip(),
             session_cookie_input=self.session_cookie.text(),
-            notification_input=task.get("notification", ""),
-            system_notification_callback_input=self.system_notification_requested.emit,
-            webhook_input=task.get("webhook"),
-            telegram_bot_token_input=task.get("telegram_bot_token"),
-            telegram_chat_id_input=task.get("telegram_chat_id"),
             image_download_callback_input=thread.capture_image,
             profile_picture_callback_input=thread.profile_picture_signal.emit,
             file_download_callback_input=thread.capture_file_detail,
@@ -278,7 +270,7 @@ class PatrolController:
         ui_console.print(f"{started_message}, {len(targets)} account(s) remaining")
         thread.start()
 
-    def _finish_active_patrol_task(self, queue_status, message=""):
+    def _finish_active_patrol_task(self, queue_status):
         self._clear_thread_pipeline_current_file()
         entry = self.active_patrol_entry
         if entry is None:
@@ -302,48 +294,14 @@ class PatrolController:
     def _cleanup_patrol_thread(self):
         thread = getattr(self, "patrol_thread", None)
         if thread is not None:
-            for signal_name in (
-                "image_signal",
-                "profile_picture_signal",
-                "file_activity_signal",
-                "status_signal",
-                "download_status_signal",
-                "target_started_signal",
-                "item_completed_signal",
-                "target_finished_signal",
-                "finished_signal",
-                "log_signal",
-            ):
-                signal = getattr(thread, signal_name, None)
-                if signal is None:
-                    continue
-                if signal_name == "log_signal" and not thread._gui_log_signal_connected:
-                    continue
-                try:
-                    signal.disconnect()
-                except (TypeError, RuntimeError):
-                    pass
-                if signal_name == "log_signal":
-                    thread._gui_log_signal_connected = False
-            try:
-                if thread.isRunning():
-                    thread.wait()
-            except RuntimeError:
-                pass
-            try:
-                thread.deleteLater()
-            except RuntimeError:
-                pass
+            ui_workers.release_worker(thread)
         self.patrol_thread = None
         self._clear_thread_pipeline_current_file(refresh=False)
         self._thread_pipeline_stop_requested = False
         ui_console._gui_log_callback = None
-        try:
-            diagnostics_console.log_callback = None
-            downloads_runtime.runtime.file_activity_callback = None
-            downloads_control.clear_stop_request()
-        except Exception:
-            pass
+        diagnostics_console.log_callback = None
+        downloads_runtime.runtime.file_activity_callback = None
+        downloads_control.clear_stop_request()
         self._refresh_thread_pipeline()
 
     def _patrol_account_for_entry(self, entry, username=None, target_index=None):
@@ -359,16 +317,10 @@ class PatrolController:
                 return account
         return None
 
-    def _patrol_nonnegative_int(self, value):
-        try:
-            return max(0, int(value or 0))
-        except (TypeError, ValueError):
-            return 0
-
     def _sync_patrol_total_downloaded(self, entry):
         patrol_state = entry.setdefault("patrol_state", {})
         patrol_state["total_downloaded"] = sum(
-            self._patrol_nonnegative_int(account.get("total_downloaded_count"))
+            self._nonnegative_int(account.get("total_downloaded_count"))
             for account in patrol_state.get("accounts") or []
             if isinstance(account, dict)
         )
@@ -500,7 +452,7 @@ class PatrolController:
             entry.setdefault("_patrol_target_attempts", {})[
                 account_username.casefold()
             ] = {
-                "baseline": self._patrol_nonnegative_int(
+                "baseline": self._nonnegative_int(
                     account.get("total_downloaded_count")
                 ),
                 "completed": 0,
@@ -531,18 +483,15 @@ class PatrolController:
             attempt = attempts.setdefault(
                 account_username.casefold(),
                 {
-                    "baseline": self._patrol_nonnegative_int(
+                    "baseline": self._nonnegative_int(
                         account.get("total_downloaded_count")
                     ),
                     "completed": 0,
                 },
             )
-            attempt["completed"] = (
-                self._patrol_nonnegative_int(attempt.get("completed")) + 1
-            )
+            attempt["completed"] = self._nonnegative_int(attempt.get("completed")) + 1
             account["total_downloaded_count"] = (
-                self._patrol_nonnegative_int(attempt.get("baseline"))
-                + attempt["completed"]
+                self._nonnegative_int(attempt.get("baseline")) + attempt["completed"]
             )
             self._sync_patrol_total_downloaded(entry)
             dialog = getattr(self, "_log_dialog", None)
@@ -567,7 +516,7 @@ class PatrolController:
         # filename is not presented as activity for the next account.
         self._clear_thread_pipeline_current_file()
         username = str(event.get("target_username") or "").strip().lstrip("@")
-        downloaded_count = self._patrol_nonnegative_int(event.get("downloaded_count"))
+        downloaded_count = self._nonnegative_int(event.get("downloaded_count"))
         item_status = event.get("status", downloads_models.status_code.FAILED)
 
         account = self._patrol_account_for_entry(
@@ -586,19 +535,19 @@ class PatrolController:
                 else None
             )
             if isinstance(attempt, dict):
-                cumulative_downloaded = self._patrol_nonnegative_int(
+                cumulative_downloaded = self._nonnegative_int(
                     attempt.get("baseline")
                 ) + max(
                     downloaded_count,
-                    self._patrol_nonnegative_int(attempt.get("completed")),
+                    self._nonnegative_int(attempt.get("completed")),
                 )
             else:
                 cumulative_downloaded = (
-                    self._patrol_nonnegative_int(account.get("total_downloaded_count"))
+                    self._nonnegative_int(account.get("total_downloaded_count"))
                     + downloaded_count
                 )
             incomplete_result = any(
-                self._patrol_nonnegative_int(event.get(key))
+                self._nonnegative_int(event.get(key))
                 for key in ("download_failed_count", "unresolved_count")
             )
             if (
@@ -619,7 +568,7 @@ class PatrolController:
             else:
                 account["state"] = "failed"
             for key in ("checked_count", "updates_found_count"):
-                account[key] = self._patrol_nonnegative_int(event.get(key))
+                account[key] = self._nonnegative_int(event.get(key))
             account["total_downloaded_count"] = cumulative_downloaded
             account["message"] = str(event.get("message") or "")
 
@@ -668,7 +617,7 @@ class PatrolController:
             and status != downloads_models.status_code.SUCCESS
         ):
             self._cancel_queue_handoff()
-            self._finish_active_patrol_task("pending", message)
+            self._finish_active_patrol_task("pending")
             return
 
         if status == downloads_models.status_code.SUCCESS:
@@ -682,11 +631,11 @@ class PatrolController:
                     )
                 except Exception as e:
                     ui_console.print(f"Failed to delete patrol resume cursors: {e}")
-            self._finish_active_patrol_task("completed", message)
+            self._finish_active_patrol_task("completed")
             ui_console.print(message)
             blocking_failure = False
         elif status in downloads_models._QUEUE_BLOCKING_STATUSES:
-            self._finish_active_patrol_task("deferred", message)
+            self._finish_active_patrol_task("deferred")
             self._move_entry_to_queue_tail(entry)
             panel_status, title, notice = ui_controllers_status._blocking_notice(
                 self.tr, status, message
@@ -696,12 +645,12 @@ class PatrolController:
             self._show_message_box(ui_qt.QMessageBox.Icon.Critical, title, notice)
             blocking_failure = True
         elif result.get("blocking_failure"):
-            self._finish_active_patrol_task("pending", message)
+            self._finish_active_patrol_task("pending")
             self.update_api_status("error")
-            ui_console.print(f"Queue paused: {message}")
+            ui_console.print("Queue paused")
             blocking_failure = True
         elif status == downloads_models.status_code.STOPPED:
-            self._finish_active_patrol_task("pending", message)
+            self._finish_active_patrol_task("pending")
             ui_console.print(message)
             if handoff_requested:
                 self._start_queue_handoff_target()
@@ -720,8 +669,7 @@ class PatrolController:
             return
         else:
             self._finish_active_patrol_task(
-                "pending" if handoff_requested else "deferred",
-                message,
+                "pending" if handoff_requested else "deferred"
             )
             if not handoff_requested:
                 self._move_entry_to_queue_tail(entry)

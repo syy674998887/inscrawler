@@ -269,14 +269,7 @@ class QueueViewController:
         if default_button is not None:
             msg.setDefaultButton(default_button)
         msg.setMinimumWidth(minimum_width)
-        msg.setWindowFlags(
-            ui_qt.Qt.WindowType.Dialog
-            | ui_qt.Qt.WindowType.CustomizeWindowHint
-            | ui_qt.Qt.WindowType.WindowTitleHint
-            | ui_qt.Qt.WindowType.WindowCloseButtonHint
-            | ui_qt.Qt.WindowType.MSWindowsFixedSizeDialogHint
-        )
-        ui_platform._suppress_secondary_window_icon(msg)
+        ui_platform._setup_secondary_window(msg, fixed_size=True)
         return msg
 
     def _show_message_box(

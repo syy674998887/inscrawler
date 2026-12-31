@@ -121,13 +121,7 @@ class PatrolTargetSelectionDialog(ui_qt.QDialog):
         self.setModal(True)
         self.setMinimumSize(460, 520)
         self.resize(500, 680)
-        self.setWindowFlags(
-            ui_qt.Qt.WindowType.Dialog
-            | ui_qt.Qt.WindowType.CustomizeWindowHint
-            | ui_qt.Qt.WindowType.WindowTitleHint
-            | ui_qt.Qt.WindowType.WindowCloseButtonHint
-        )
-        ui_platform._suppress_secondary_window_icon(self)
+        ui_platform._setup_secondary_window(self)
 
         layout = ui_qt.QVBoxLayout(self)
         layout.setContentsMargins(16, 16, 16, 16)

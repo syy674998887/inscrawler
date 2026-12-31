@@ -25,5 +25,9 @@ class ClickableGroupBox(ui_qt.QGroupBox):
 class WheelSafeSpinBox(ui_qt.QSpinBox):
     """A number box that keeps its value when the mouse wheel passes over it."""
 
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFocusPolicy(ui_qt.Qt.FocusPolicy.StrongFocus)
+
     def wheelEvent(self, event):
         event.ignore()

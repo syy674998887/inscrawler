@@ -39,7 +39,6 @@ class MediaCell(ui_qt.QWidget):
         self.hide()
         self._original_pixmap = None
         self._fixed_size = ui_qt.QSize(100, 100)
-        self._media_type = None
         self._current_path = None  # 当前显示的文件路径（跳过重复刷新）
         self._current_cache_key = None
         self._is_placeholder = False
@@ -163,7 +162,6 @@ class MediaCell(ui_qt.QWidget):
         self.show()
 
     def _set_type_label(self, media_type):
-        self._media_type = media_type
         self._type_label.setText(media_type)
         self._type_label.adjustSize()
         self._type_label.show()
@@ -173,7 +171,6 @@ class MediaCell(ui_qt.QWidget):
         """只刷新徽章文字（供切换语言时复用，不重绘图片）"""
         if self._type_label.isHidden():
             return
-        self._media_type = media_type
         self._type_label.setText(media_type)
         self._type_label.adjustSize()
         self._update_label_position()

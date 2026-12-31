@@ -81,7 +81,7 @@ from inscrawler.downloads import service
 from inscrawler.tasks import repository
 from inscrawler.ui.theme import tokens, styles
 print(json.dumps({
-    'home': paths.APP_DIR,
+    'home': str(paths.app_paths.home),
     'tasks': paths.TASKS_DIR,
     'session': paths.SESSION_DIR,
     'preview': paths.PREVIEW_HISTORY_FILE,

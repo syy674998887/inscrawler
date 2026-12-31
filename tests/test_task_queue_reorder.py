@@ -165,7 +165,6 @@ class TaskQueueQtTests(unittest.TestCase):
             save_path=SimpleNamespace(text=lambda: ""),
             default_save_path=directory,
             queue_items=queue_items,
-            _normalize_task_progress=lambda task: None,
             add_task_to_queue=add_task_to_queue,
             _finalize_loaded_task_batch=Mock(),
             _scroll_queue_to_bottom=lambda: None,
@@ -1159,6 +1158,7 @@ class DownloadScopeProgressTests(unittest.TestCase):
             save_task=Mock(),
         )
         for name in (
+            "_current_queue_entry",
             "_nonnegative_int",
             "_task_scope_unit",
             "_task_scope_limit",
@@ -1474,7 +1474,22 @@ class SerialQueueControlTests(unittest.TestCase):
             apply_user_switch_delay=True,
         )
 
-    def test_media_cap_completion_marks_task_complete_and_continues_queue(self):
+    def test_success_while_paused_does_not_start_the_next_task(self):
+        target, active, pending = self.make_target()
+
+        ui_controllers_execution.QueueExecutionController.handle_task_complete(
+            target,
+            success=True,
+            result={"status": downloads_models.status_code.SUCCESS},
+        )
+
+        self.assertEqual(active["status"], "completed")
+        self.assertEqual(pending["status"], "pending")
+        self.assertTrue(target.queue_paused)
+        self.assertIsNone(target.current_queue_index)
+        target.start_task_by_index.assert_not_called()
+
+    def test_success_without_a_completed_page_advances_the_queue(self):
         target, active, pending = self.make_target()
         target.queue_paused = False
 
@@ -1483,7 +1498,6 @@ class SerialQueueControlTests(unittest.TestCase):
             success=True,
             result={
                 "status": downloads_models.status_code.SUCCESS,
-                "completion_reason": "media_request_cap",
                 "downloaded_count": 2,
                 "scope_completed_count": 0,
             },

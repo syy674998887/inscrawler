@@ -239,7 +239,7 @@ def download_stories(
                     if (
                         download_error is None
                         or download_error[0]
-                        != downloads_models.status_code.RATE_LIMITED
+                        not in downloads_models._QUEUE_BLOCKING_STATUSES
                     ):
                         downloads_control.delay("request")
             if download_error is not None:

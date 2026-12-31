@@ -135,13 +135,6 @@ def download_post_pages(target_username, kind, page_limit, media_request_cap=Non
 
         while completed_pages < page_limit:
             downloads_control.wait_if_paused()
-            if limit_reached():
-                if instagram_reels._node_page_has_unconsumed_item(
-                    iterator
-                ) or instagram_reels._node_page_has_next_response(iterator):
-                    return limit_completed()
-                break
-
             previous_total_index = None
             page_data_before_next = getattr(iterator, "_data", None)
             try:
@@ -242,8 +235,6 @@ def download_post_pages(target_username, kind, page_limit, media_request_cap=Non
                         ):
                             replay_current = False
                             continue
-                        if limit_reached():
-                            return limit_completed()
                         shortcode = instagram_reels._raw_reel_shortcode(candidate)
                         if shortcode is None:
                             raise BadResponseException(
@@ -281,8 +272,6 @@ def download_post_pages(target_username, kind, page_limit, media_request_cap=Non
                     if already_downloaded:
                         replay_current = False
                         continue
-                    if limit_reached():
-                        return limit_completed()
 
                     downloads_control.wait_if_paused()
                     with downloads_runtime.runtime.api_lock:
@@ -304,10 +293,11 @@ def download_post_pages(target_username, kind, page_limit, media_request_cap=Non
                                     downloads_events._item_completed_detail(post, kind)
                                 )
                                 replay_current = False
-                            if ok and instagram_reels._node_page_has_unconsumed_item(
-                                iterator
-                            ):
-                                downloads_control.delay("request")
+                                more = instagram_reels._node_page_has_unconsumed_item(
+                                    iterator
+                                )
+                                if more and not limit_reached():
+                                    downloads_control.delay("request")
                     if not ok:
                         save_cursor(True)
                         return page_result(
@@ -315,6 +305,8 @@ def download_post_pages(target_username, kind, page_limit, media_request_cap=Non
                             f"Failed to download a {kind} item for @{target_username}",
                             download_failed_count=1,
                         )
+                    if more and limit_reached():
+                        return limit_completed()
                 except downloads_models.DownloadStopRequested:
                     raise
                 except Exception as e:
@@ -330,7 +322,7 @@ def download_post_pages(target_username, kind, page_limit, media_request_cap=Non
             # disk.  If the process dies after this save but before the
             # callback, a retry may cover one extra page; it cannot silently
             # under-cover the requested depth.
-            if completed_pages + 1 < page_limit:
+            if completed_pages + 1 < page_limit and not limit_reached():
                 checkpoint_available = bool(
                     downloads_checkpoints._resume_checkpoint_path(kind)
                 )
@@ -390,11 +382,23 @@ def download_posts(
     replay_current = False
     downloaded = checked = already_downloaded = updates_found = 0
     download_failed = 0
+
+    def patrol_result(status, message, **details):
+        return downloads_results._content_result(
+            status,
+            message,
+            downloaded,
+            patrol_mode=True,
+            checked_count=checked,
+            already_downloaded_count=already_downloaded,
+            updates_found_count=updates_found,
+            download_failed_count=download_failed,
+            **details,
+        )
+
     L = instagram_session.get_loader()
     if L is None:
-        return downloads_results._content_result(
-            **downloads_errors._err_for_unavailable_client(), patrol_mode=True
-        )
+        return patrol_result(**downloads_errors._err_for_unavailable_client())
 
     def save_patrol_cursor(replay):
         try:
@@ -413,7 +417,7 @@ def download_posts(
     try:
         profile, failure = downloads_accounts.open_account(L, target_username)
         if failure is not None:
-            return downloads_results._content_result(*failure, patrol_mode=True)
+            return patrol_result(*failure)
 
         save_folder = downloads_files.build_save_path(target_username, kind)
         os.makedirs(save_folder, exist_ok=True)
@@ -466,10 +470,8 @@ def download_posts(
             raise
         except Exception as e:
             s = downloads_errors.handle_error(e)
-            return downloads_results._content_result(
-                s,
-                f"Error opening {kind} page source for @{target_username}: {e}",
-                patrol_mode=True,
+            return patrol_result(
+                s, f"Error opening {kind} page source for @{target_username}: {e}"
             )
 
         fetch_error = None  # (status, message); 设置后表示循环以失败方式终止
@@ -612,16 +614,10 @@ def download_posts(
                 and patrol_resume_task_id
                 and not save_patrol_cursor(True)
             ):
-                return downloads_results._content_result(
+                return patrol_result(
                     downloads_models.status_code.STOPPED,
                     f"Patrol stopped before downloading @{target_username}: "
                     f"failed to save {kind} resume cursor",
-                    downloaded,
-                    patrol_mode=True,
-                    checked_count=checked,
-                    already_downloaded_count=already_downloaded,
-                    updates_found_count=updates_found,
-                    download_failed_count=download_failed,
                 )
             promoted = True
 
@@ -666,23 +662,15 @@ def download_posts(
                 finally:
                     if (
                         fetch_error is None
-                        or fetch_error[0] != downloads_models.status_code.RATE_LIMITED
+                        or fetch_error[0]
+                        not in downloads_models._QUEUE_BLOCKING_STATUSES
                     ):
                         downloads_control.delay("request")
 
         if fetch_error is not None:
             if promoted and patrol_resume_task_id:
                 save_patrol_cursor(replay_current)
-            return downloads_results._content_result(
-                fetch_error[0],
-                fetch_error[1],
-                downloaded,
-                patrol_mode=True,
-                checked_count=checked,
-                already_downloaded_count=already_downloaded,
-                updates_found_count=updates_found,
-                download_failed_count=download_failed,
-            )
+            return patrol_result(*fetch_error)
 
         if patrol_resume_task_id:
             downloads_checkpoints._delete_resume_checkpoint(
@@ -704,40 +692,19 @@ def download_posts(
             if download_failed > 0
             else downloads_models.status_code.SUCCESS
         )
-        return downloads_results._content_result(
-            result_status,
-            message,
-            downloaded,
-            patrol_mode=True,
-            checked_count=checked,
-            already_downloaded_count=already_downloaded,
-            updates_found_count=updates_found,
-            download_failed_count=download_failed,
-        )
+        return patrol_result(result_status, message)
     except downloads_models.DownloadStopRequested:
         if promoted and patrol_resume_task_id:
             if not save_patrol_cursor(replay_current):
-                return downloads_results._content_result(
+                return patrol_result(
                     downloads_models.status_code.STOPPED,
                     f"Patrol stopped for @{target_username}; the latest "
                     f"{kind} resume cursor could not be saved, so the earlier "
                     "one was kept",
-                    downloaded,
-                    patrol_mode=True,
-                    checked_count=checked,
-                    already_downloaded_count=already_downloaded,
-                    updates_found_count=updates_found,
-                    download_failed_count=download_failed,
                 )
-        return downloads_results._content_result(
+        return patrol_result(
             downloads_models.status_code.STOPPED,
             f"Patrol stopped while checking @{target_username}",
-            downloaded,
-            patrol_mode=True,
-            checked_count=checked,
-            already_downloaded_count=already_downloaded,
-            updates_found_count=updates_found,
-            download_failed_count=download_failed,
         )
     finally:
         downloads_events.emit_download_status("idle")

@@ -29,13 +29,6 @@ def _normalize_patrol_targets(target_usernames):
     return normalized
 
 
-def _count_value(value):
-    try:
-        return max(0, int(value))
-    except (TypeError, ValueError):
-        return 0
-
-
 def patrol_user_content(
     target_username, download_media_type, page_limit=None, resume_task_id=None
 ):
@@ -74,13 +67,6 @@ def patrol_user_content(
             if resume_task_id:
                 post_kwargs["patrol_resume_task_id"] = resume_task_id
             result = downloads_posts.download_posts(username, kind, **post_kwargs)
-
-        if not isinstance(result, dict):
-            result = downloads_results._content_result(
-                downloads_models.status_code.FAILED,
-                f"Patrol returned an unexpected type: {type(result)}",
-                patrol_mode=True,
-            )
     except downloads_models.DownloadStopRequested:
         result = downloads_results._content_result(
             downloads_models.status_code.STOPPED,
@@ -93,9 +79,7 @@ def patrol_user_content(
             f"Patrol failed for @{username}: {e}",
             patrol_mode=True,
         )
-    diagnostics_console.print(
-        result.get("message", f"Patrol completed for @{username}")
-    )
+    diagnostics_console.print(result["message"])
     return result
 
 
@@ -205,16 +189,13 @@ def patrol_targets_once(
                 page_limit,
                 **child_kwargs,
             )
-            item_result = dict(item_result or {})
             processed += 1
 
-            item_unresolved = _count_value(item_result.get("unresolved_count"))
-            item_download_failed = _count_value(
-                item_result.get("download_failed_count")
-            )
-            updates_found += _count_value(item_result.get("updates_found_count"))
+            item_unresolved = item_result.get("unresolved_count", 0)
+            item_download_failed = item_result.get("download_failed_count", 0)
+            updates_found += item_result.get("updates_found_count", 0)
             unresolved += item_unresolved
-            downloaded += _count_value(item_result.get("downloaded_count"))
+            downloaded += item_result.get("downloaded_count", 0)
             download_failed += item_download_failed
 
             item_status = item_result.get("status", downloads_models.status_code.FAILED)

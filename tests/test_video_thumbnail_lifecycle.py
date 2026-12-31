@@ -401,8 +401,7 @@ class VideoThumbnailCacheDestinationTests(unittest.TestCase):
         image_path = os.path.abspath("new.mp4")
         entry = {"downloaded_files": []}
         target = SimpleNamespace(
-            current_queue_index=0,
-            queue_items=[entry],
+            _current_queue_entry=lambda: entry,
             _normalize_preview_path=lambda path: path,
             _remember_preview_path=lambda _path: events.append("home") or True,
             _notify_log_dialog_new_image=(

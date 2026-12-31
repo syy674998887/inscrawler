@@ -63,10 +63,6 @@ class ThemeController:
             self._normalize_theme_key(theme_name or self.ui_theme)
         )
 
-    @staticmethod
-    def _section_title_background(colors):
-        return ui_theme_styles.section_title_background(colors)
-
     def _build_application_stylesheet(self, colors):
         return ui_theme_styles.application_stylesheet(colors)
 

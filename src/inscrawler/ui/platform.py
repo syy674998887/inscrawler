@@ -1,4 +1,4 @@
-"""Windows shutdown execution and secondary-window icon handling."""
+"""Windows shutdown execution and shared secondary-window setup."""
 
 from __future__ import annotations
 
@@ -30,7 +30,17 @@ def _run_system_shutdown_command(command):
     return subprocess.run(command, **kwargs)
 
 
-def _suppress_secondary_window_icon(window):
+def _setup_secondary_window(window, *, fixed_size=False):
+    """Give a dialog a title bar with only its title and a close button."""
+    flags = (
+        ui_qt.Qt.WindowType.Dialog
+        | ui_qt.Qt.WindowType.CustomizeWindowHint
+        | ui_qt.Qt.WindowType.WindowTitleHint
+        | ui_qt.Qt.WindowType.WindowCloseButtonHint
+    )
+    if fixed_size:
+        flags |= ui_qt.Qt.WindowType.MSWindowsFixedSizeDialogHint
+    window.setWindowFlags(flags)
     # Omitting setWindowIcon() would inherit the owner/application icon. An
     # explicit null icon removes both the native title-bar icon and its slot.
     window.setWindowIcon(ui_qt.QIcon())

@@ -76,10 +76,8 @@ def _err_for_unavailable_client():
     """Result fields for a login that failed before the account was opened."""
     runtime = downloads_runtime.runtime
     status = runtime.private_client_status
-    if status == downloads_models.status_code.SUCCESS:
-        status = downloads_models.status_code.FAILED
     return {
         "status": status,
-        "message": runtime.private_client_message or "Login is not available",
+        "message": runtime.private_client_message,
         "blocking_failure": status == downloads_models.status_code.FAILED,
     }

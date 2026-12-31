@@ -352,9 +352,7 @@ class PatrolParentStatusTests(unittest.TestCase):
                 },
             )
 
-        target._finish_active_patrol_task.assert_called_once_with(
-            "completed", "Patrol completed"
-        )
+        target._finish_active_patrol_task.assert_called_once_with("completed")
         target.start_task_by_index.assert_called_once_with(
             1, apply_user_switch_delay=True
         )
@@ -395,9 +393,7 @@ class PatrolParentStatusTests(unittest.TestCase):
             },
         )
 
-        target._finish_active_patrol_task.assert_called_once_with(
-            "completed", "Patrol completed"
-        )
+        target._finish_active_patrol_task.assert_called_once_with("completed")
         target.start_task_by_index.assert_not_called()
         target._finalize_queue_run.assert_called_once_with()
 
@@ -431,9 +427,7 @@ class PatrolParentStatusTests(unittest.TestCase):
             },
         )
 
-        target._finish_active_patrol_task.assert_called_once_with(
-            "completed", "Patrol completed"
-        )
+        target._finish_active_patrol_task.assert_called_once_with("completed")
         target.start_task_by_index.assert_not_called()
         target._finalize_queue_run.assert_called_once_with()
 
@@ -470,10 +464,7 @@ class PatrolParentStatusTests(unittest.TestCase):
             )
 
         self.assertTrue(target.queue_paused)
-        target._finish_active_patrol_task.assert_called_once_with(
-            "completed",
-            "Patrol completed while paused",
-        )
+        target._finish_active_patrol_task.assert_called_once_with("completed")
         target._restore_deferred_tasks.assert_called_once_with()
         target.start_task_by_index.assert_not_called()
         target._finalize_queue_run.assert_not_called()
@@ -521,9 +512,7 @@ class PatrolParentStatusTests(unittest.TestCase):
         )
 
         self.assertFalse(target.patrol_enabled)
-        target._finish_active_patrol_task.assert_called_once_with(
-            "pending", "Patrol stopped after 3 account(s)"
-        )
+        target._finish_active_patrol_task.assert_called_once_with("pending")
 
     def test_terminal_worker_errors_defer_parent(self):
         for status in (
@@ -562,7 +551,7 @@ class PatrolParentStatusTests(unittest.TestCase):
 
                     self.assertFalse(target.patrol_enabled)
                     target._finish_active_patrol_task.assert_called_once_with(
-                        "deferred", "Patrol unavailable"
+                        "deferred"
                     )
                     target._move_entry_to_queue_tail.assert_called_once_with(entry)
                     if status == downloads_models.status_code.FAILED:
@@ -613,9 +602,7 @@ class PatrolParentStatusTests(unittest.TestCase):
             },
         )
 
-        target._finish_active_patrol_task.assert_called_once_with(
-            "pending", "Loader client not available"
-        )
+        target._finish_active_patrol_task.assert_called_once_with("pending")
         target.update_api_status.assert_any_call("error")
         target.start_task_by_index.assert_not_called()
         target._finalize_queue_run.assert_called_once_with()
@@ -672,7 +659,6 @@ class PatrolParentStatusTests(unittest.TestCase):
             _normalize_iphone_support_value=lambda value: (
                 str(value).strip().lower() in ("1", "true", "yes", "on", "enabled")
             ),
-            _normalize_media_request_cap=lambda value: max(1, min(10000, int(value))),
             set_max_preview_images=Mock(),
             _set_main_preview_thumbnails_visible=Mock(),
             patrol_media_type=Mock(),
@@ -746,6 +732,7 @@ class PatrolParentStatusTests(unittest.TestCase):
             _shutdown_download_thread=Mock(),
             _validate_task_start=Mock(return_value=True),
             _notification_settings=Mock(return_value={}),
+            system_notification_requested=Mock(emit=None),
             queue_running=True,
             queue_paused=True,
             current_queue_index=None,
@@ -799,6 +786,7 @@ class PatrolParentStatusTests(unittest.TestCase):
             _shutdown_download_thread=Mock(),
             _validate_task_start=Mock(return_value=True),
             _notification_settings=Mock(return_value={}),
+            system_notification_requested=Mock(emit=None),
             queue_running=False,
             queue_paused=False,
             current_queue_index=None,
@@ -1021,10 +1009,7 @@ class PatrolParentStatusTests(unittest.TestCase):
                 }
             )
 
-        target._finish_active_patrol_task.assert_called_once_with(
-            "pending",
-            "Patrol paused for queue switch",
-        )
+        target._finish_active_patrol_task.assert_called_once_with("pending")
         clear_stop.assert_called_once_with()
         target.start_task_by_index.assert_called_once_with(
             0,
@@ -1485,9 +1470,7 @@ class PatrolParentStatusTests(unittest.TestCase):
         )
 
         ui_controllers_patrol.PatrolController._finish_active_patrol_task(
-            target,
-            "stopped",
-            "Auto patrol stopped",
+            target, "stopped"
         )
 
         self.assertEqual(target._thread_pipeline_current_file_name, "")
@@ -1584,7 +1567,6 @@ class PatrolParentStatusTests(unittest.TestCase):
         target = SimpleNamespace(
             save_path=SimpleNamespace(text=lambda: ""),
             default_save_path="data",
-            _normalize_task_progress=lambda task: None,
             add_task_to_queue=lambda task, status, **kwargs: loaded.append(
                 (status, kwargs)
             ),
@@ -1685,9 +1667,7 @@ class PatrolParentStatusTests(unittest.TestCase):
             target
         )
 
-        target._finish_active_patrol_task.assert_called_once_with(
-            "pending", "Auto patrol paused on application exit"
-        )
+        target._finish_active_patrol_task.assert_called_once_with("pending")
 
 
 if __name__ == "__main__":

@@ -1,137 +1,103 @@
+"""Finished workers are disconnected and forgotten before the next task starts."""
+
+import os
 import unittest
+import warnings
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-import inscrawler.diagnostics.console as diagnostics_console
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtCore import QMetaMethod, QThread, Signal
+from PySide6.QtWidgets import QApplication
+
 import inscrawler.downloads.control as downloads_control
-import inscrawler.downloads.runtime as downloads_runtime
-import inscrawler.ui.console as ui_console
 import inscrawler.ui.controllers.execution as ui_controllers_execution
 import inscrawler.ui.controllers.patrol as ui_controllers_patrol
-
-DOWNLOAD_SIGNAL_NAMES = (
-    "log_signal",
-    "image_signal",
-    "profile_picture_signal",
-    "file_detail_signal",
-    "file_activity_signal",
-    "item_completed_signal",
-    "scope_completed_signal",
-    "status_signal",
-    "download_status_signal",
-    "blocked_signal",
-    "finished_signal",
-    "error_signal",
-)
-
-PATROL_SIGNAL_NAMES = (
-    "image_signal",
-    "profile_picture_signal",
-    "file_activity_signal",
-    "status_signal",
-    "download_status_signal",
-    "target_started_signal",
-    "item_completed_signal",
-    "target_finished_signal",
-    "finished_signal",
-    "log_signal",
-)
-
-
-def _fake_thread(signal_names, *, log_connected):
-    thread = SimpleNamespace(
-        _gui_log_signal_connected=log_connected,
-        isRunning=Mock(return_value=False),
-        wait=Mock(),
-        deleteLater=Mock(),
-    )
-    for signal_name in signal_names:
-        setattr(thread, signal_name, Mock())
-    return thread
+import inscrawler.ui.workers as ui_workers
 
 
 class ThreadSignalCleanupTests(unittest.TestCase):
-    def test_download_cleanup_skips_log_signal_that_was_never_connected(self):
-        thread = _fake_thread(DOWNLOAD_SIGNAL_NAMES, log_connected=False)
-        target = SimpleNamespace(
-            download_thread=thread,
-            _clear_thread_pipeline_current_file=Mock(),
-        )
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
 
-        with (
-            patch.object(ui_console, "_gui_log_callback", object()),
-            patch.object(downloads_control, "resume_downloads"),
-            patch.object(diagnostics_console, "log_callback", object()),
-            patch.object(downloads_runtime.runtime, "file_activity_callback", object()),
+    def test_exit_waits_until_the_started_file_is_saved(self):
+        class Worker(QThread):
+            saved = False
+
+            def run(self):
+                for _ in range(400):
+                    if downloads_control.is_stop_requested():
+                        self.msleep(150)
+                        self.saved = True
+                        return
+                    self.msleep(5)
+
+        self.addCleanup(downloads_control.clear_stop_request)
+        worker = Worker()
+        self.addCleanup(worker.wait)
+        worker.start()
+
+        ui_workers.stop_worker(worker)
+
+        self.assertTrue(worker.saved)
+
+    def test_release_disconnects_exactly_the_connected_signals(self):
+        for worker, log_connected in (
+            (ui_workers.DownloadThread("alice", "posts", 1), False),
+            (ui_workers.DownloadThread("alice", "posts", 1), True),
+            (ui_workers.PatrolThread(["alice"], "posts", 1), False),
+            (ui_workers.PatrolThread(["alice"], "posts", 1), True),
         ):
-            ui_controllers_execution.QueueExecutionController._shutdown_download_thread(
-                target
-            )
+            with self.subTest(
+                worker=type(worker).__name__, log_connected=log_connected
+            ):
+                signals = {
+                    name: getattr(worker, name)
+                    for name, value in vars(type(worker)).items()
+                    if isinstance(value, Signal)
+                }
+                worker._gui_log_signal_connected = log_connected
+                for name, signal in signals.items():
+                    if name != "log_signal" or log_connected:
+                        signal.connect(lambda *_args: None)
 
-        thread.log_signal.disconnect.assert_not_called()
-        thread.image_signal.disconnect.assert_called_once_with()
-        self.assertIsNone(target.download_thread)
+                with warnings.catch_warnings(record=True) as caught:
+                    warnings.simplefilter("always")
+                    ui_workers.release_worker(worker)
 
-    def test_download_cleanup_disconnects_connected_fallback_log_signal(self):
-        thread = _fake_thread(DOWNLOAD_SIGNAL_NAMES, log_connected=True)
-        target = SimpleNamespace(
-            download_thread=thread,
-            _clear_thread_pipeline_current_file=Mock(),
-        )
+                self.assertEqual(caught, [])
+                for name, signal in signals.items():
+                    method = QMetaMethod.fromSignal(signal)
+                    self.assertFalse(worker.isSignalConnected(method), name)
 
-        with (
-            patch.object(ui_console, "_gui_log_callback", object()),
-            patch.object(downloads_control, "resume_downloads"),
-            patch.object(diagnostics_console, "log_callback", object()),
-            patch.object(downloads_runtime.runtime, "file_activity_callback", object()),
+    def test_cleanup_releases_and_forgets_the_worker(self):
+        for attribute, cleanup in (
+            (
+                "download_thread",
+                ui_controllers_execution.QueueExecutionController._shutdown_download_thread,
+            ),
+            (
+                "patrol_thread",
+                ui_controllers_patrol.PatrolController._cleanup_patrol_thread,
+            ),
         ):
-            ui_controllers_execution.QueueExecutionController._shutdown_download_thread(
-                target
-            )
+            with (
+                self.subTest(attribute=attribute),
+                patch.object(ui_workers, "release_worker") as release,
+            ):
+                worker = object()
+                target = SimpleNamespace(
+                    _clear_thread_pipeline_current_file=Mock(),
+                    _refresh_thread_pipeline=Mock(),
+                    **{attribute: worker},
+                )
 
-        thread.log_signal.disconnect.assert_called_once_with()
-        self.assertFalse(thread._gui_log_signal_connected)
+                cleanup(target)
 
-    def test_patrol_cleanup_skips_log_signal_that_was_never_connected(self):
-        thread = _fake_thread(PATROL_SIGNAL_NAMES, log_connected=False)
-        target = SimpleNamespace(
-            patrol_thread=thread,
-            _clear_thread_pipeline_current_file=Mock(),
-            _thread_pipeline_stop_requested=True,
-            _refresh_thread_pipeline=Mock(),
-        )
-
-        with (
-            patch.object(ui_console, "_gui_log_callback", object()),
-            patch.object(diagnostics_console, "log_callback", object()),
-            patch.object(downloads_runtime.runtime, "file_activity_callback", object()),
-            patch.object(downloads_control, "clear_stop_request"),
-        ):
-            ui_controllers_patrol.PatrolController._cleanup_patrol_thread(target)
-
-        thread.log_signal.disconnect.assert_not_called()
-        thread.image_signal.disconnect.assert_called_once_with()
-        self.assertIsNone(target.patrol_thread)
-
-    def test_patrol_cleanup_disconnects_connected_fallback_log_signal(self):
-        thread = _fake_thread(PATROL_SIGNAL_NAMES, log_connected=True)
-        target = SimpleNamespace(
-            patrol_thread=thread,
-            _clear_thread_pipeline_current_file=Mock(),
-            _thread_pipeline_stop_requested=True,
-            _refresh_thread_pipeline=Mock(),
-        )
-
-        with (
-            patch.object(ui_console, "_gui_log_callback", object()),
-            patch.object(diagnostics_console, "log_callback", object()),
-            patch.object(downloads_runtime.runtime, "file_activity_callback", object()),
-            patch.object(downloads_control, "clear_stop_request"),
-        ):
-            ui_controllers_patrol.PatrolController._cleanup_patrol_thread(target)
-
-        thread.log_signal.disconnect.assert_called_once_with()
-        self.assertFalse(thread._gui_log_signal_connected)
+                release.assert_called_once_with(worker)
+                self.assertIsNone(getattr(target, attribute))
 
 
 if __name__ == "__main__":

@@ -19,13 +19,7 @@ class TaskLogDialog(ui_qt.QDialog):
         self.setModal(True)
         self.setMinimumSize(900, 460)
         self.resize(960, 900)
-        self.setWindowFlags(
-            ui_qt.Qt.WindowType.Dialog
-            | ui_qt.Qt.WindowType.CustomizeWindowHint
-            | ui_qt.Qt.WindowType.WindowTitleHint
-            | ui_qt.Qt.WindowType.WindowCloseButtonHint
-        )
-        ui_platform._suppress_secondary_window_icon(self)
+        ui_platform._setup_secondary_window(self)
 
         layout = ui_qt.QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)

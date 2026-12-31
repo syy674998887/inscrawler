@@ -5,7 +5,7 @@ from __future__ import annotations
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import ANY, patch
+from unittest.mock import ANY, call, patch
 
 import inscrawler.diagnostics.console as diagnostics_console
 import inscrawler.downloads.checkpoints as downloads_checkpoints
@@ -161,6 +161,7 @@ class TaskStartValidationTests(unittest.TestCase):
     def test_earlier_failure_is_included_when_last_download_succeeds(self):
         self._start_queue("alice", "bob")
         self.window.download_error("file failed")
+        self.assertEqual(ui_console.print.mock_calls.count(call("file failed")), 1)
         self.notify.assert_not_called()
         self._finish_download()
         self._assert_partial_completion()
@@ -242,6 +243,8 @@ class TaskStartValidationTests(unittest.TestCase):
             self.patrol_worker.return_value.start.assert_called_once_with()
             notifications_service.notify("patrolled")
             post.assert_not_called()
+        for worker in (self.download_worker, self.patrol_worker):
+            self.assertEqual(worker.call_args.kwargs["translate"], window.tr)
 
     def test_patrol_only_round_does_not_repeat_previous_download_summary(self):
         self._start_queue("alice", "patrol")
@@ -319,7 +322,12 @@ class TaskStartValidationTests(unittest.TestCase):
 
         # An unclean exit can leave a used-up task unfinished in its file.
         bob["task"]["downloaded_count"] = 5
+        choice = self.window.notification
+        choice.setCurrentIndex(choice.findData("system"))
+        downloads_runtime.runtime.system_notification_callback = None
         self.window.start_download()
+        self.assertEqual(downloads_runtime.runtime.notification_type, "system")
+        self.assertIsNotNone(downloads_runtime.runtime.system_notification_callback)
 
         self.assertEqual(bob["status"], "completed")
         self.assertFalse(self.window.queue_running)
@@ -390,19 +398,24 @@ class TaskStartValidationTests(unittest.TestCase):
         self.notify.assert_not_called()
         self.shutdown.assert_not_called()
 
-    def _assert_download_then_patrol_start(self):
+    def _assert_download_then_patrol_start(self, cookie=""):
         patrol = self.window.queue_items[1]["task"]
         patrol.update(download_media_type="posts", page_limit=2)
         self.window.start_download()
         self.download_worker.return_value.start.assert_called_once_with()
         self.assertEqual(self.configure.call_args.kwargs["username_input"], "owner")
+        self.assertEqual(
+            self.configure.call_args.kwargs["session_cookie_input"], cookie
+        )
         self._finish_download()
         self.patrol_worker.return_value.start.assert_called_once_with()
         ui_console.print.assert_called_with(
             "Auto patrol started: Posts, 2 page(s) to check, 1 account(s) remaining"
         )
-        self.assertEqual(self.configure.call_count, 2)
         self.assertEqual(self.configure.call_args.kwargs["username_input"], "owner")
+        self.assertEqual(
+            self.configure.call_args.kwargs["session_cookie_input"], cookie
+        )
         self.assertEqual(self.window.queue_items[0]["status"], "completed")
         self.assertEqual(self.window.queue_items[1]["status"], "running")
         self.warning.assert_not_called()
@@ -464,12 +477,7 @@ class TaskStartValidationTests(unittest.TestCase):
         self.window.username.setText("owner")
         self.window.session_cookie.setText("sessionid=test-cookie")
 
-        self._assert_download_then_patrol_start()
-
-        for call in self.configure.call_args_list:
-            self.assertEqual(
-                call.kwargs["session_cookie_input"], "sessionid=test-cookie"
-            )
+        self._assert_download_then_patrol_start("sessionid=test-cookie")
 
     def test_saved_session_allows_both_workers_without_cookie_input(self):
         self._queue_tasks()
@@ -477,9 +485,6 @@ class TaskStartValidationTests(unittest.TestCase):
         Path(self.session_dir, "owner").touch()
 
         self._assert_download_then_patrol_start()
-
-        for call in self.configure.call_args_list:
-            self.assertEqual(call.kwargs["session_cookie_input"], "")
 
     def test_username_corrected_after_queueing_is_used_by_both_workers(self):
         self.window.username.setText("wrong")
@@ -527,6 +532,7 @@ class TaskStartValidationTests(unittest.TestCase):
         self.window.start_download()
         self.download_worker.return_value.isRunning.return_value = True
         self.window.pause_download_queue()
+        self.configure.reset_mock()
         self.window.username.clear()
         self.window.session_cookie.clear()
 
@@ -534,5 +540,5 @@ class TaskStartValidationTests(unittest.TestCase):
 
         self.assertFalse(self.window.queue_paused)
         self.download_worker.assert_called_once()
-        self.configure.assert_called_once()
+        self.configure.assert_not_called()
         self.warning.assert_not_called()

@@ -437,13 +437,4 @@ class PreviewController:
         if self._main_preview_thumbnails_visible:
             ui_qt.QTimer.singleShot(0, self._refresh_main_preview_after_show)
         if persist and not getattr(self, "_loading_settings", False):
-            try:
-                self._write_env_settings(
-                    {
-                        "main_preview_visible": (
-                            "true" if self._main_preview_thumbnails_visible else "false"
-                        ),
-                    }
-                )
-            except Exception as e:
-                ui_console.print(f"Failed to save download preview visibility: {e}")
+            self._save_setting(main_preview_visible=bool(visible))

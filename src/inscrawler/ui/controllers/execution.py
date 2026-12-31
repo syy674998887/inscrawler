@@ -29,62 +29,16 @@ class QueueExecutionController:
         避免 'Destroyed while running' 告警与上一轮信号串到新任务日志。
         """
         self._clear_thread_pipeline_current_file()
-        try:
-            downloads_control.resume_downloads()
-        except Exception:
-            pass
+        downloads_control.resume_downloads()
         # 先断开 Python 层日志回调，阻止下载模块的 print 继续往上一轮信号 emit
         ui_console._gui_log_callback = None
-        try:
-            diagnostics_console.log_callback = None
-            downloads_runtime.runtime.file_activity_callback = None
-        except Exception:
-            pass
+        diagnostics_console.log_callback = None
+        downloads_runtime.runtime.file_activity_callback = None
 
         thread = getattr(self, "download_thread", None)
-        if thread is None:
-            return
-
-        # 断开所有信号，Qt 事件队列里残留的 emit 不再送达任何 slot
-        for signal_name in (
-            "log_signal",
-            "image_signal",
-            "profile_picture_signal",
-            "file_detail_signal",
-            "file_activity_signal",
-            "item_completed_signal",
-            "scope_completed_signal",
-            "status_signal",
-            "download_status_signal",
-            "blocked_signal",
-            "finished_signal",
-            "error_signal",
-        ):
-            sig = getattr(thread, signal_name, None)
-            if sig is None:
-                continue
-            if signal_name == "log_signal" and not thread._gui_log_signal_connected:
-                continue
-            try:
-                sig.disconnect()
-            except (TypeError, RuntimeError):
-                pass
-            if signal_name == "log_signal":
-                thread._gui_log_signal_connected = False
-
-        # 自定义完成信号在 run() 返回前发出；等待线程真正退出后再释放对象。
-        try:
-            if thread.isRunning():
-                thread.wait()
-        except RuntimeError:
-            pass
-
-        # 安排 C++ 对象清理；Python 引用置空，让下一次创建干净
-        try:
-            thread.deleteLater()
-        except RuntimeError:
-            pass
-        self.download_thread = None
+        if thread is not None:
+            ui_workers.release_worker(thread)
+            self.download_thread = None
 
     def _validate_task_start(self, task):
         """Check local login inputs immediately before a queued task starts."""
@@ -141,6 +95,13 @@ class QueueExecutionController:
 
         # Read at start like the login, so changes also reach queued tasks.
         task.update(self._notification_settings())
+        downloads_service.config_settings(
+            notification_input=task.get("notification"),
+            system_notification_callback_input=self.system_notification_requested.emit,
+            webhook_input=task.get("webhook"),
+            telegram_bot_token_input=task.get("telegram_bot_token"),
+            telegram_chat_id_input=task.get("telegram_chat_id"),
+        )
         if tasks_schema._is_auto_patrol_task(task):
             self.queue_running = False
             self.queue_paused = False
@@ -162,10 +123,7 @@ class QueueExecutionController:
                 self, entry
             )
         )
-        try:
-            downloads_control.clear_stop_request()
-        except Exception:
-            pass
+        downloads_control.clear_stop_request()
 
         if entry.get("logs"):
             if self._console_capture_hub is not None:
@@ -227,11 +185,6 @@ class QueueExecutionController:
             # with the username a task was queued under.
             username_input=self.username.text().strip(),
             session_cookie_input=self.session_cookie.text(),
-            notification_input=task["notification"],
-            system_notification_callback_input=self.system_notification_requested.emit,
-            webhook_input=task["webhook"],
-            telegram_bot_token_input=task["telegram_bot_token"],
-            telegram_chat_id_input=task["telegram_chat_id"],
             download_base_path_input=task["save_path"],
             iphone_support_input=self.iphone_support,
         )
@@ -310,37 +263,17 @@ class QueueExecutionController:
         self.patrol_enabled = False
         self._patrol_delay_before_start = False
         if thread is None:
-            self._finish_active_patrol_task(
-                "pending", "Auto patrol paused on application exit"
-            )
+            self._finish_active_patrol_task("pending")
             self._download_stop_reason = None
             return
 
         self._safe_exit_in_progress = True
         self._refresh_thread_pipeline()
-        app = ui_qt.QApplication.instance()
         try:
-            if thread.isRunning():
-                try:
-                    downloads_control.request_stop_downloads()
-                except Exception:
-                    pass
-                while True:
-                    try:
-                        if not thread.isRunning():
-                            break
-                        thread.wait(100)
-                    except RuntimeError:
-                        break
-                    if app is not None:
-                        app.processEvents()
-            if app is not None:
-                app.processEvents()
+            ui_workers.stop_worker(thread)
         finally:
             self._cleanup_patrol_thread()
-            self._finish_active_patrol_task(
-                "pending", "Auto patrol paused on application exit"
-            )
+            self._finish_active_patrol_task("pending")
             self._download_stop_reason = None
             self._queue_handoff_target_id = None
             self._safe_exit_in_progress = False
@@ -356,30 +289,12 @@ class QueueExecutionController:
         self._download_stop_reason = "exit"
         self._thread_pipeline_stop_requested = True
         self._refresh_thread_pipeline()
-        app = ui_qt.QApplication.instance()
         try:
-            if thread.isRunning():
-                try:
-                    downloads_control.request_stop_downloads()
-                except Exception:
-                    pass
-                while True:
-                    try:
-                        if not thread.isRunning():
-                            break
-                        thread.wait(100)
-                    except RuntimeError:
-                        break
-                    if app is not None:
-                        app.processEvents()
-            if app is not None:
-                app.processEvents()
+            ui_workers.stop_worker(thread)
         finally:
             self._safe_exit_in_progress = False
-            if self.current_queue_index is not None and self.current_queue_index < len(
-                self.queue_items
-            ):
-                entry = self.queue_items[self.current_queue_index]
+            entry = self._current_queue_entry()
+            if entry is not None:
                 if entry.get("status") == "running":
                     self.set_queue_item_status(entry, "pending")
                     self._refresh_log_dialog_status(entry)
@@ -387,11 +302,8 @@ class QueueExecutionController:
             self.queue_running = False
             self.queue_paused = False
             ui_console._gui_log_callback = None
-            try:
-                downloads_runtime.runtime.file_activity_callback = None
-                downloads_control.clear_stop_request()
-            except Exception:
-                pass
+            downloads_runtime.runtime.file_activity_callback = None
+            downloads_control.clear_stop_request()
             self._download_stop_reason = None
             self._queue_handoff_target_id = None
             self._thread_pipeline_stop_requested = False
@@ -449,10 +361,7 @@ class QueueExecutionController:
             self._download_stop_reason = None
             self._queue_handoff_target_id = None
             self._thread_pipeline_stop_requested = False
-            try:
-                downloads_control.clear_stop_request()
-            except Exception:
-                pass
+            downloads_control.clear_stop_request()
             self.update_download_button_state()
             return
 
@@ -480,10 +389,7 @@ class QueueExecutionController:
 
         self.queue_running = False
         downloads_control.resume_downloads()
-        try:
-            downloads_control.clear_stop_request()
-        except Exception:
-            pass
+        downloads_control.clear_stop_request()
         self._download_stop_reason = None
         self._queue_handoff_target_id = None
         self._thread_pipeline_stop_requested = False
@@ -496,22 +402,17 @@ class QueueExecutionController:
         self,
         success,
         error_msg=None,
-        auth_required=False,
         blocking_failure=False,
         result=None,
     ):
         self._clear_thread_pipeline_current_file()
         handoff_requested = self._download_stop_reason == "handoff"
-        if (
-            self.current_queue_index is None
-            or self.current_queue_index < 0
-            or self.current_queue_index >= len(self.queue_items)
-        ):
+        current_entry = self._current_queue_entry()
+        if current_entry is None:
             if handoff_requested:
                 self._start_queue_handoff_target()
             return
 
-        current_entry = self.queue_items[self.current_queue_index]
         self._refresh_target_account_icon(
             current_entry.get("task", {}).get("target_user")
         )
@@ -550,22 +451,10 @@ class QueueExecutionController:
                 self.update_api_status("idle")
                 self.update_download_status("idle")
                 return
-            next_index = self._first_runnable_index()
-            if next_index is not None:
-                if self.queue_paused:
-                    self.current_queue_index = None
-                    ui_console._gui_log_callback = None
-                    self.update_api_status("idle")
-                    self.update_download_status("idle")
-                    self.update_download_button_state()
-                    return
-                self.start_task_by_index(next_index, apply_user_switch_delay=True)
-                return
-
-            self._finish_download_queue()
+            self._start_next_task_or_finish()
             return
 
-        if handoff_requested and not (auth_required or blocking_failure):
+        if handoff_requested and not blocking_failure:
             self.set_queue_item_status(current_entry, "pending")
             self._refresh_log_dialog_status(current_entry)
             self.queue_paused = False
@@ -574,7 +463,7 @@ class QueueExecutionController:
             self._start_queue_handoff_target()
             return
 
-        if auth_required or blocking_failure:
+        if blocking_failure:
             self._cancel_queue_handoff()
             self.save_task(current_entry)
             self._refresh_log_dialog_status(current_entry)
@@ -619,22 +508,20 @@ class QueueExecutionController:
         self.save_tasks()
         if self.queue_paused:
             self._restore_deferred_tasks()
+        self._start_next_task_or_finish()
 
-        # 从头查找下一个可运行任务，因为失败条目已移动到队尾。
+    def _start_next_task_or_finish(self):
         next_index = self._first_runnable_index()
-
-        if next_index is not None:
-            if self.queue_paused:
-                self.current_queue_index = None
-                ui_console._gui_log_callback = None
-                self.update_api_status("idle")
-                self.update_download_status("idle")
-                self.update_download_button_state()
-                return
+        if next_index is None:
+            self._finish_download_queue()
+        elif self.queue_paused:
+            self.current_queue_index = None
+            ui_console._gui_log_callback = None
+            self.update_api_status("idle")
+            self.update_download_status("idle")
+            self.update_download_button_state()
+        else:
             self.start_task_by_index(next_index, apply_user_switch_delay=True)
-            return
-
-        self._finish_download_queue()
 
     def _finish_download_queue(self):
         self.queue_running = False

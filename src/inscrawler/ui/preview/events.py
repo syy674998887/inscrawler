@@ -17,12 +17,10 @@ class PreviewEvents:
         try:
             if not isinstance(detail, dict):
                 return
-            if self.current_queue_index is None or self.current_queue_index >= len(
-                self.queue_items
-            ):
+            entry = self._current_queue_entry()
+            if entry is None:
                 return
 
-            entry = self.queue_items[self.current_queue_index]
             payload = dict(detail)
             normalized = self._normalize_preview_path(payload.get("path"))
             path_key = None
@@ -49,11 +47,9 @@ class PreviewEvents:
     def on_download_item_completed(self, detail):
         """Count one newly downloaded logical media object on the serial path."""
         try:
-            if self.current_queue_index is None or self.current_queue_index >= len(
-                self.queue_items
-            ):
+            entry = self._current_queue_entry()
+            if entry is None:
                 return
-            entry = self.queue_items[self.current_queue_index]
             expected = entry.get("_run_downloaded_expected")
             run_count = self._nonnegative_int(
                 entry.get("_run_downloaded_count"),
@@ -78,11 +74,9 @@ class PreviewEvents:
     def on_download_scope_completed(self, detail):
         """Advance page/full progress only after the backend closes that scope."""
         try:
-            if self.current_queue_index is None or self.current_queue_index >= len(
-                self.queue_items
-            ):
+            entry = self._current_queue_entry()
+            if entry is None:
                 return
-            entry = self.queue_items[self.current_queue_index]
             task = entry.get("task") or {}
             if self._task_scope_unit(task) not in ("page", "full"):
                 return

@@ -24,13 +24,7 @@ class AutoPatrolTaskDialog(ui_qt.QDialog):
         self.setModal(True)
         self.setMinimumSize(1080, 480)
         self.resize(1200, 720)
-        self.setWindowFlags(
-            ui_qt.Qt.WindowType.Dialog
-            | ui_qt.Qt.WindowType.CustomizeWindowHint
-            | ui_qt.Qt.WindowType.WindowTitleHint
-            | ui_qt.Qt.WindowType.WindowCloseButtonHint
-        )
-        ui_platform._suppress_secondary_window_icon(self)
+        ui_platform._setup_secondary_window(self)
 
         content = ui_qt.QHBoxLayout(self)
         content.setContentsMargins(0, 0, 0, 0)
@@ -87,7 +81,6 @@ class AutoPatrolTaskDialog(ui_qt.QDialog):
         content.addWidget(self._left_panel, 2)
 
         self._left_divider = ui_qt.QFrame()
-        self._left_divider.setObjectName("patrolLeftDivider")
         self._left_divider.setFixedWidth(1)
         content.addWidget(self._left_divider)
 
@@ -122,7 +115,6 @@ class AutoPatrolTaskDialog(ui_qt.QDialog):
         content.addWidget(self._targets_panel, 1)
 
         self._right_divider = ui_qt.QFrame()
-        self._right_divider.setObjectName("patrolRightDivider")
         self._right_divider.setFixedWidth(1)
         content.addWidget(self._right_divider)
 
@@ -136,7 +128,6 @@ class AutoPatrolTaskDialog(ui_qt.QDialog):
             self._window,
             self._task_entry,
         )
-        self._media_preview.setObjectName("patrolNewMediaPreview")
         self._preview_cells = self._media_preview._preview_cells
         media_layout.addWidget(self._media_preview, 1)
         content.addWidget(self._media_panel, 2)

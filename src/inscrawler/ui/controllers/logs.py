@@ -82,12 +82,9 @@ class TaskLogController:
 
     def _on_task_log(self, message):
         """收集日志到当前运行任务，并实时转发到日志窗口"""
-        if self.current_queue_index is None:
-            return
-        if self.current_queue_index >= len(self.queue_items):
-            return
-        entry = self.queue_items[self.current_queue_index]
-        self._append_task_entry_log(entry, message)
+        entry = self._current_queue_entry()
+        if entry is not None:
+            self._append_task_entry_log(entry, message)
 
     def on_profile_picture_downloaded(self, username, image_path):
         """账号头像文件更新时，只刷新账号下拉头像，不加入媒体预览。"""
@@ -105,10 +102,8 @@ class TaskLogController:
             notify_entry = None
             normalized = None
             # 记录到当前任务的 downloaded_files
-            if self.current_queue_index is not None and self.current_queue_index < len(
-                self.queue_items
-            ):
-                entry = self.queue_items[self.current_queue_index]
+            entry = self._current_queue_entry()
+            if entry is not None:
                 normalized = self._normalize_preview_path(image_path)
                 if normalized and normalized not in entry["downloaded_files"]:
                     entry["downloaded_files"].append(normalized)

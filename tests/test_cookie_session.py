@@ -34,10 +34,14 @@ def _login_response(status_code, reason, message):
 
 
 class CookieSessionTests(unittest.TestCase):
+    def setUp(self):
+        # Keep the real loader away from the personal settings file.
+        self.enterContext(patch.dict(os.environ, user_agent="offline"))
+
     def test_parse_preserves_percent_encoding_and_trims_wrappers(self):
         cookies = instagram_session._parse_cookie_header(
-            ' sessionid = "123%3Atoken%25tail" ; '
-            " ds_user_id = '42' ; csrftoken = csrf-token ; "
+            ' sessionid = " 123%3Atoken%25tail" ; '
+            " ds_user_id = '42' \r csrftoken = csrf-token ; "
             "wd=1920x1080; invalid "
         )
 
@@ -65,8 +69,8 @@ class CookieSessionTests(unittest.TestCase):
                 "",
             ]
         )
-        # Saving the GUI field to .env joins its lines with spaces.
-        saved = " ".join(pasted.splitlines()).strip()
+        # Saving the GUI field to .env joins its lines.
+        saved = "; ".join(pasted.splitlines())
 
         for text in (pasted, saved):
             self.assertEqual(
@@ -167,7 +171,7 @@ class CookieSessionTests(unittest.TestCase):
                 )
 
     def test_cookie_seed_uses_public_loader_api_once(self):
-        context = SimpleNamespace()
+        context = SimpleNamespace(error_log=[])
         loader = Mock(context=context)
         loader.test_login.return_value = "Alice"
         cookie_header = "sessionid=sid; ds_user_id=42; csrftoken=csrf"
@@ -179,11 +183,10 @@ class CookieSessionTests(unittest.TestCase):
                     downloads_runtime.runtime, "session_cookie_text", cookie_header
                 ),
             ):
-                ok, status, _message = instagram_session._seed_session_from_cookie_text(
+                status, _message = instagram_session._seed_session_from_cookie_text(
                     loader, "alice"
                 )
 
-        self.assertTrue(ok)
         self.assertEqual(status, downloads_models.status_code.SUCCESS)
         loader.load_session.assert_called_once_with(
             "alice",
@@ -207,14 +210,11 @@ class CookieSessionTests(unittest.TestCase):
                     ),
                     patch.object(loader, "test_login", return_value="Alice"),
                 ):
-                    ok, status, message = (
-                        instagram_session._seed_session_from_cookie_text(
-                            loader, "alice"
-                        )
+                    status, message = instagram_session._seed_session_from_cookie_text(
+                        loader, "alice"
                     )
 
-            self.assertTrue(ok, message)
-            self.assertEqual(status, downloads_models.status_code.SUCCESS)
+            self.assertEqual(status, downloads_models.status_code.SUCCESS, message)
             self.assertEqual(loader.context.user_id, "42")
             with self.assertRaises(AttributeError):
                 loader.context.user_id = 42
@@ -231,11 +231,6 @@ class CookieSessionTests(unittest.TestCase):
                 patch.object(app_paths, "SESSION_DIR", folder),
                 patch.object(downloads_runtime.runtime, "login_username", "alice"),
                 patch.object(downloads_runtime.runtime, "session_cookie_text", ""),
-                patch.object(
-                    downloads_runtime.runtime,
-                    "private_client_status",
-                    downloads_models.status_code.SUCCESS,
-                ),
                 patch.object(
                     instagram_session,
                     "_check_login",
@@ -277,11 +272,10 @@ class CookieSessionTests(unittest.TestCase):
                     downloads_runtime.runtime, "session_cookie_text", cookie_header
                 ),
             ):
-                ok, status, message = instagram_session._seed_session_from_cookie_text(
+                status, message = instagram_session._seed_session_from_cookie_text(
                     loader, "alice"
                 )
 
-        self.assertFalse(ok)
         self.assertEqual(status, downloads_models.status_code.FAILED)
         self.assertIn("network", message.lower())
         loader.save_session_to_file.assert_not_called()
@@ -308,11 +302,10 @@ class CookieSessionTests(unittest.TestCase):
                     downloads_runtime.runtime, "session_cookie_text", cookie_header
                 ),
             ):
-                ok, status, message = instagram_session._seed_session_from_cookie_text(
+                status, message = instagram_session._seed_session_from_cookie_text(
                     loader, "alice"
                 )
 
-        self.assertFalse(ok)
         self.assertEqual(status, downloads_models.status_code.RATE_LIMITED)
         self.assertIn("temporarily limited", message.lower())
         self.assertNotIn("expired", message.lower())
@@ -352,12 +345,9 @@ class CookieSessionTests(unittest.TestCase):
                     self.assertEqual(
                         instagram_session._check_login(loader, "alice")[0], expected
                     )
-                    ok, seeded, _message = (
-                        instagram_session._seed_session_from_cookie_text(
-                            loader, "alice"
-                        )
+                    seeded, _message = instagram_session._seed_session_from_cookie_text(
+                        loader, "alice"
                     )
-                self.assertFalse(ok)
                 self.assertEqual(seeded, expected)
 
     def test_expired_saved_session_asks_the_user_to_sign_in_again(self):
@@ -405,16 +395,13 @@ class CookieSessionTests(unittest.TestCase):
 
             with (
                 patch.object(app_paths, "SESSION_DIR", folder),
-                patch.object(downloads_runtime.runtime, "login_username", "alice"),
                 patch.object(
-                    downloads_runtime.runtime,
-                    "session_cookie_text",
-                    "sessionid=sid; ds_user_id=42; csrftoken=csrf",
-                ),
-                patch.object(
-                    downloads_runtime.runtime,
-                    "private_client_status",
-                    downloads_models.status_code.SUCCESS,
+                    downloads_runtime,
+                    "runtime",
+                    downloads_runtime.DownloadRuntime(
+                        login_username="alice",
+                        session_cookie_text="sessionid=sid; ds_user_id=42; csrftoken=csrf",
+                    ),
                 ),
                 patch.object(
                     instagram_session, "init_base_loader", return_value=loader

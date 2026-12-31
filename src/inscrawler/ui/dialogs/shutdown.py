@@ -18,15 +18,8 @@ class ShutdownCountdownDialog(ui_qt.QDialog):
         self.setModal(True)
         self.setWindowModality(ui_qt.Qt.WindowModality.ApplicationModal)
         self.setMinimumWidth(420)
-        self.setWindowFlags(
-            ui_qt.Qt.WindowType.Dialog
-            | ui_qt.Qt.WindowType.CustomizeWindowHint
-            | ui_qt.Qt.WindowType.WindowTitleHint
-            | ui_qt.Qt.WindowType.WindowCloseButtonHint
-            | ui_qt.Qt.WindowType.WindowStaysOnTopHint
-            | ui_qt.Qt.WindowType.MSWindowsFixedSizeDialogHint
-        )
-        ui_platform._suppress_secondary_window_icon(self)
+        ui_platform._setup_secondary_window(self, fixed_size=True)
+        self.setWindowFlag(ui_qt.Qt.WindowType.WindowStaysOnTopHint)
 
         layout = ui_qt.QVBoxLayout(self)
         layout.setContentsMargins(18, 18, 18, 18)

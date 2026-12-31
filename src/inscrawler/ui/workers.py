@@ -21,6 +21,39 @@ def _notify_result(translate, key, **values):
         notifications_service.notify(translate(key, **values))
 
 
+def stop_worker(thread):
+    """Ask a worker to stop and keep the interface responsive until it has."""
+    try:
+        if thread.isRunning():
+            downloads_control.request_stop_downloads()
+        while thread.isRunning():
+            thread.wait(100)
+            ui_qt.QApplication.processEvents()
+    except RuntimeError:
+        pass
+    ui_qt.QApplication.processEvents()
+
+
+def release_worker(thread):
+    """Disconnect a finished worker, wait for its thread to end and delete it."""
+    for name in dir(thread):
+        if not name.endswith("_signal"):
+            continue
+        # PySide warns about disconnecting a signal that was never connected.
+        if name == "log_signal" and not thread._gui_log_signal_connected:
+            continue
+        try:
+            getattr(thread, name).disconnect()
+        except (TypeError, RuntimeError):
+            pass
+    try:
+        # The finished signal is emitted before run() returns.
+        thread.wait()
+        thread.deleteLater()
+    except RuntimeError:
+        pass
+
+
 class DownloadThread(ui_qt.QThread):
     """下载线程 - 避免GUI阻塞"""
 

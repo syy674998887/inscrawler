@@ -22,7 +22,6 @@ class TitleBar(ui_qt.QWidget):
         layout.setSpacing(0)
 
         self.icon_label = ui_qt.QLabel()
-        self.icon_label.setObjectName("titleBarIcon")
         self.icon_label.setFixedSize(20, 20)
         self.icon_label.setAlignment(ui_qt.Qt.AlignmentFlag.AlignCenter)
         if os.path.exists(app_paths.ICON_FILE):

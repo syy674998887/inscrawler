@@ -96,21 +96,14 @@ class PatrolTargetStatusRow(ui_qt.QWidget):
         self.update_account(account, state_text)
         self.refresh_theme()
 
-    @staticmethod
-    def _nonnegative_int(value):
-        try:
-            return max(0, int(value))
-        except (TypeError, ValueError):
-            return 0
-
     def update_account(self, account, state_text):
         account = account or {}
         self._status_label.setText(str(state_text or ""))
         self._metrics_label.setText(
             self._window.tr(
                 "patrol_target_metrics",
-                checked=self._nonnegative_int(account.get("checked_count")),
-                downloaded=self._nonnegative_int(account.get("total_downloaded_count")),
+                checked=account.get("checked_count", 0),
+                downloaded=account.get("total_downloaded_count", 0),
             )
         )
         message = str(account.get("message") or "").strip()

@@ -89,6 +89,7 @@ class InstagramHotfixTests(unittest.TestCase):
         )
         network.start()
         self.addCleanup(network.stop)
+        self.enterContext(patch.dict("os.environ", user_agent="offline"))
         self.loader = instagram_session.init_base_loader()
         self.addCleanup(self.loader.close)
         self.loader.load_session(
@@ -430,12 +431,11 @@ class InstagramHotfixTests(unittest.TestCase):
                     ),
                     patch.object(self.loader, "save_session_to_file") as save,
                 ):
-                    ok, _status, _message = (
-                        instagram_session._seed_session_from_cookie_text(
-                            self.loader, "viewer"
-                        )
+                    status, _message = instagram_session._seed_session_from_cookie_text(
+                        self.loader, "viewer"
                     )
-                self.assertEqual(ok, expected_ok)
+                success = status == downloads_models.status_code.SUCCESS
+                self.assertEqual(success, expected_ok)
                 self.assertEqual(save.call_count, int(expected_ok))
 
     def test_story_new_query_preserves_order_dates_and_separate_native_quality(self):

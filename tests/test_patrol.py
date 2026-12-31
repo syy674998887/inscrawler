@@ -151,6 +151,7 @@ class FakeHighlight:
 def patrol_result(*, checked, already, updates, downloaded):
     return {
         "status": downloads_models.status_code.SUCCESS,
+        "message": "patrolled",
         "checked_count": checked,
         "already_downloaded_count": already,
         "updates_found_count": updates,

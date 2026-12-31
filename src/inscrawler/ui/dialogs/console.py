@@ -14,13 +14,7 @@ class ConsoleLogDialog(ui_qt.QDialog):
         self._window = window
         self.setMinimumSize(900, 460)
         self.resize(960, 700)
-        self.setWindowFlags(
-            ui_qt.Qt.WindowType.Dialog
-            | ui_qt.Qt.WindowType.CustomizeWindowHint
-            | ui_qt.Qt.WindowType.WindowTitleHint
-            | ui_qt.Qt.WindowType.WindowCloseButtonHint
-        )
-        ui_platform._suppress_secondary_window_icon(self)
+        ui_platform._setup_secondary_window(self)
 
         layout = ui_qt.QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)

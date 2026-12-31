@@ -75,7 +75,6 @@ class GUI(
         self._loading_saved_tasks = False
         self._combo_boxes = []
         self._target_avatar_icon_cache = {}
-        self._resize_cursor_edges = ui_qt.Qt.Edges()
         self._force_exit = False
         self._safe_exit_in_progress = False
         self.tray_icon = None
@@ -243,7 +242,6 @@ class GUI(
         self.cookie_label = ui_qt.QLabel()
         settings_layout.addWidget(self.cookie_label, 2, 0)
         self.session_cookie = ui_qt.QLineEdit()
-        self.session_cookie.setObjectName("sessionCookieInput")
         settings_layout.addWidget(self.session_cookie, 2, 1)
 
         left_layout.addWidget(self.login_group)
@@ -665,7 +663,6 @@ class GUI(
             event_type = event.type()
             if event_type == ui_qt.QEvent.Type.MouseMove and hasattr(event, "position"):
                 edges = self._resize_edges_for_pos(event.position().toPoint())
-                self._resize_cursor_edges = edges
                 self.central_widget.setCursor(self._cursor_for_edges(edges))
             elif event_type == ui_qt.QEvent.Type.MouseButtonPress and hasattr(
                 event, "position"
@@ -677,7 +674,6 @@ class GUI(
                         if handle is not None and handle.startSystemResize(edges):
                             return True
             elif event_type == ui_qt.QEvent.Type.Leave:
-                self._resize_cursor_edges = ui_qt.Qt.Edges()
                 self.central_widget.setCursor(ui_qt.Qt.CursorShape.ArrowCursor)
         return super().eventFilter(watched, event)
 

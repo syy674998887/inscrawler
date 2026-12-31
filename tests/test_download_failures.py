@@ -411,14 +411,16 @@ class SerialFailurePropagationTests(unittest.TestCase):
             [call("request"), call("request")],
         )
 
-    def test_patrol_api_429_skips_post_failure_delay(self):
+    def test_patrol_blocking_failure_skips_post_failure_delay(self):
         result, _helper, delay_mock = self._run_posts(
             [SimpleNamespace(shortcode="post-1")],
-            [TooManyRequestsException("429 Too Many Requests")],
+            [AbortDownloadException("checkpoint_required")],
             patrol_page_limit=1,
         )
 
-        self.assertEqual(result["status"], downloads_models.status_code.RATE_LIMITED)
+        self.assertEqual(
+            result["status"], downloads_models.status_code.AUTHORIZATION_REQUIRED
+        )
         self.assertEqual(delay_mock.call_args_list, [call("request")])
 
     def test_stories_report_failed_when_item_helper_returns_false(self):
@@ -449,7 +451,7 @@ class SerialFailurePropagationTests(unittest.TestCase):
         self.assertEqual(result["status"], downloads_models.status_code.FAILED)
         self.assertEqual(result["downloaded_count"], 0)
 
-    def test_stories_api_429_skips_nonfinal_item_delay(self):
+    def test_stories_blocking_failure_skips_nonfinal_item_delay(self):
         items = [
             SimpleNamespace(shortcode="story-1"),
             SimpleNamespace(shortcode="story-2"),
@@ -472,12 +474,16 @@ class SerialFailurePropagationTests(unittest.TestCase):
                 patch.object(
                     downloads_transfer,
                     "download_storyitem_to_paths",
-                    side_effect=TooManyRequestsException("429 Too Many Requests"),
+                    side_effect=downloads_models.IPhoneQualityUnavailable(
+                        "no candidates"
+                    ),
                 )
             )
             result = downloads_stories.download_stories("alice")
 
-        self.assertEqual(result["status"], downloads_models.status_code.RATE_LIMITED)
+        self.assertEqual(
+            result["status"], downloads_models.status_code.IPHONE_QUALITY_UNAVAILABLE
+        )
         self.assertEqual(delay_mock.call_args_list, [call("request")])
 
     def test_highlight_collection_failures_keep_their_stage_and_status(self):
@@ -594,7 +600,7 @@ class SerialFailurePropagationTests(unittest.TestCase):
         self.assertEqual(result["status"], downloads_models.status_code.FAILED)
         self.assertEqual(result["downloaded_count"], 0)
 
-    def test_highlights_api_429_skips_nonfinal_item_delay(self):
+    def test_highlights_blocking_failure_skips_nonfinal_item_delay(self):
         items = [
             SimpleNamespace(shortcode="highlight-1"),
             SimpleNamespace(shortcode="highlight-2"),
@@ -622,12 +628,14 @@ class SerialFailurePropagationTests(unittest.TestCase):
                 patch.object(
                     downloads_transfer,
                     "download_storyitem_to_paths",
-                    side_effect=TooManyRequestsException("429 Too Many Requests"),
+                    side_effect=AbortDownloadException("checkpoint_required"),
                 )
             )
             result = downloads_highlights.download_highlights("alice")
 
-        self.assertEqual(result["status"], downloads_models.status_code.RATE_LIMITED)
+        self.assertEqual(
+            result["status"], downloads_models.status_code.AUTHORIZATION_REQUIRED
+        )
         self.assertEqual(
             delay_mock.call_args_list,
             [call("request"), call("request")],
@@ -828,7 +836,7 @@ class SerialFailurePropagationTests(unittest.TestCase):
         self.assertEqual(result["downloaded_count"], 2)
         self.assertEqual(result["scope_completed_count"], 1)
 
-    def test_a_download_ends_with_one_log_line_and_one_error_prefix(self):
+    def test_the_core_logs_a_result_once_and_leaves_failures_to_the_window(self):
         status = downloads_models.status_code
         success = {"status": status.SUCCESS, "message": "ok", "downloaded_count": 5}
         error = ConnectionException("503 Service Unavailable")
@@ -875,7 +883,7 @@ class SerialFailurePropagationTests(unittest.TestCase):
                 self.subTest(expected=expected),
                 patch.object(
                     instagram_profile, "resolve_profile", return_value=profile
-                ),
+                ) as resolve,
                 patch.object(
                     instagram_profile, "_ensure_accessible", return_value=denied
                 ),
@@ -884,6 +892,7 @@ class SerialFailurePropagationTests(unittest.TestCase):
                 ) as sync,
             ):
                 opened, failure = downloads_accounts.open_account("loader", "alice")
+            resolve.assert_called_once_with("loader", "alice")
 
             if expected is None:
                 self.assertEqual((opened, failure), ("profile", None))

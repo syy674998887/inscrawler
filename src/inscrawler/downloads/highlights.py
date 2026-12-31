@@ -180,7 +180,7 @@ def download_highlights(
                         if (
                             fetch_error is None
                             or fetch_error[0]
-                            != downloads_models.status_code.RATE_LIMITED
+                            not in downloads_models._QUEUE_BLOCKING_STATUSES
                         ):
                             downloads_control.delay("request")
                 if fetch_error is not None:

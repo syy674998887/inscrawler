@@ -167,6 +167,7 @@ class StatusController:
         finally:
             self._finish_task_console_capture(task_id)
 
+    @ui_qt.Slot(str, str)
     def download_blocked(self, result_status, error_msg):
         """登录、访问限制或 iPhone 画质失败时暂停队列，等待人工处理。"""
         task_id = self._active_console_task_id()

@@ -27,7 +27,6 @@ import inscrawler.ui.dialogs.settings as ui_dialogs_settings
 import inscrawler.ui.dialogs.shutdown as ui_dialogs_shutdown
 import inscrawler.ui.dialogs.targets as ui_dialogs_targets
 import inscrawler.ui.main_window as ui_main_window
-import inscrawler.ui.platform as ui_platform
 import inscrawler.ui.preferences as ui_preferences
 import inscrawler.ui.preview.controller as ui_preview_controller
 import inscrawler.ui.qt as ui_qt
@@ -63,14 +62,6 @@ class WindowIconLifecycleTests(unittest.TestCase):
 
         window.setWindowIcon.assert_not_called()
         window.windowHandle.assert_not_called()
-
-    def test_secondary_window_helper_sets_an_explicit_null_icon(self):
-        window = SimpleNamespace(setWindowIcon=Mock())
-
-        ui_platform._suppress_secondary_window_icon(window)
-
-        icon = window.setWindowIcon.call_args.args[0]
-        self.assertTrue(icon.isNull())
 
 
 class SecondaryWindowIconTests(unittest.TestCase):

@@ -46,7 +46,6 @@ import inscrawler.instagram.media as instagram_media
 import inscrawler.instagram.profile as instagram_profile
 import inscrawler.instagram.reels as instagram_reels
 import inscrawler.instagram.session as instagram_session
-import inscrawler.notifications.service as notifications_service
 
 
 class FakePagedContext:
@@ -219,7 +218,6 @@ class AtomicScopeDownloadTests(unittest.TestCase):
         stack.enter_context(patch.object(downloads_events, "emit_api_status"))
         stack.enter_context(patch.object(downloads_events, "emit_download_status"))
         stack.enter_context(patch.object(downloads_events, "_emit_item_completed"))
-        stack.enter_context(patch.object(notifications_service, "notify"))
         return delay_mock
 
     def _run_post_pages(
@@ -863,7 +861,7 @@ class AtomicScopeDownloadTests(unittest.TestCase):
             # pages, page limit, items, files, stopped by the limit
             ([[("album", 3)]], 1, 1, 3, False),
             ([[("album1", 2), ("album2", 2)]], 1, 1, 2, True),
-            ([["done", ("album", 3), "done"]], 1, 1, 3, False),
+            ([["done", ("album", 3), "done"]], 1, 1, 3, True),
             ([["done", ("album", 3), "next"]], 1, 1, 3, True),
             ([[("album", 3), "single", "next"]], 1, 2, 4, True),
             ([["first"], ["next"]], 1, 1, 1, False),
@@ -884,10 +882,10 @@ class AtomicScopeDownloadTests(unittest.TestCase):
                 )
                 self.assertEqual(run.result["downloaded_count"], items)
                 self.assertEqual(run.context.get_raw.call_count, files)
-                self.assertEqual(
-                    run.result.get("completion_reason"),
-                    "media_request_cap" if limited else None,
-                )
+                self.assertEqual("limit reached" in run.result["message"], limited)
+                # Nothing is fetched after the last allowed item, so no wait either.
+                self.assertEqual(run.delay.mock_calls.count(call("request")), items)
+                run.save_cursor.assert_not_called()
                 run.delete_cursor.assert_called_once_with("posts", log=True)
 
     def _run_reels_page(
@@ -1201,7 +1199,7 @@ class AtomicScopeDownloadTests(unittest.TestCase):
         )
         self.assertEqual(helper.call_count, 3)
 
-    def test_reels_exhausted_media_cap_completes_before_next_detail_request(self):
+    def test_reached_limit_ends_reels_before_the_next_detail_request(self):
         base_time = int(datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc).timestamp())
         raw_nodes = [
             {
@@ -1284,7 +1282,7 @@ class AtomicScopeDownloadTests(unittest.TestCase):
             )
 
         self.assertEqual(result["status"], downloads_models.status_code.SUCCESS)
-        self.assertEqual(result["completion_reason"], "media_request_cap")
+        self.assertIn("limit reached", result["message"])
         self.assertEqual(result["downloaded_count"], 1)
         self.assertEqual(
             [call.args[1] for call in detail.call_args_list],
@@ -1499,10 +1497,7 @@ class AtomicScopeDownloadTests(unittest.TestCase):
                 self.assertEqual(result["status"], downloads_models.status_code.SUCCESS)
                 self.assertEqual(result["downloaded_count"], 1)
                 self.assertEqual(result["scope_completed_count"], int(not more))
-                self.assertEqual(
-                    result.get("completion_reason"),
-                    "media_request_cap" if more else None,
-                )
+                self.assertEqual("limit reached" in result["message"], bool(more))
                 self.assertEqual(completed.call_count, int(not more))
                 helper.assert_called_once()
                 filenames.assert_called_once()
@@ -2209,7 +2204,6 @@ class AtomicScopeDownloadTests(unittest.TestCase):
         }
         with (
             patch.object(downloads_control, "wait_if_paused"),
-            patch.object(notifications_service, "notify"),
             patch.object(
                 downloads_posts, "download_post_pages", return_value=success
             ) as pages,
